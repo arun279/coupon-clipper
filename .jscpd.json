@@ -1,0 +1,9 @@
+{
+  "threshold": 1,
+  "minTokens": 40,
+  "pattern": "**/*.ts",
+  "ignore": ["node_modules/**", "dist/**", "reports/**"],
+  "reporters": ["consoleFull"],
+  "gitignore": true,
+  "minLines": 4
+}

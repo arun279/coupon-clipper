@@ -1,0 +1,21 @@
+{
+  "version": "0.2",
+  "language": "en",
+  "words": [
+    "Kroger",
+    "kroger",
+    "atlas",
+    "laf",
+    "BME",
+    "lefthook",
+    "knip",
+    "stryker",
+    "vitest",
+    "jscpd",
+    "gitleaks",
+    "Akamai",
+    "modality",
+    "unclipped"
+  ],
+  "ignorePaths": ["node_modules", "dist", "reports", "pnpm-lock.yaml", "test/fixtures/**"]
+}
