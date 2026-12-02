@@ -45,17 +45,9 @@
         "noUnsafeFinally": "error",
         "noUnusedVariables": "error"
       },
-      "nursery": {
-        "noFloatingPromises": "error",
-        "noMisusedPromises": "error",
-        "useExhaustiveSwitchCases": "error"
-      },
       "performance": {
         "noAccumulatingSpread": "error"
       }
-    },
-    "domains": {
-      "types": "recommended"
     }
   },
   "javascript": {
@@ -70,19 +62,5 @@
         "organizeImports": "on"
       }
     }
-  },
-  "overrides": [
-    {
-      "includes": ["site/index.html"],
-      "linter": {
-        "rules": {
-          "a11y": {
-            "noRedundantRoles": "off",
-            "noNoninteractiveTabindex": "off",
-            "useSemanticElements": "off"
-          }
-        }
-      }
-    }
-  ]
+  }
 }

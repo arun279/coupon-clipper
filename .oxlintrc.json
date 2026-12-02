@@ -1,0 +1,37 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "options": {
+    "typeAware": true,
+    "denyWarnings": true
+  },
+  "categories": {
+    "correctness": "off"
+  },
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "typescript/switch-exhaustiveness-check": "error",
+    "typescript/no-unsafe-argument": "error",
+    "typescript/no-unsafe-assignment": "error",
+    "typescript/no-unsafe-call": "error",
+    "typescript/no-unsafe-member-access": "error",
+    "typescript/no-unsafe-return": "error",
+    "typescript/no-unnecessary-condition": "error",
+    "typescript/only-throw-error": "error",
+    "typescript/no-implied-eval": "error",
+    "typescript/restrict-template-expressions": "error",
+    "typescript/consistent-type-assertions": ["error", { "assertionStyle": "never" }],
+    "eslint/complexity": ["error", { "max": 20 }],
+    "eslint/no-eval": "error",
+    "eslint/no-new-func": "error",
+    "eslint/no-restricted-properties": [
+      "error",
+      { "property": "innerHTML", "message": "Build nodes and set textContent instead." },
+      { "property": "outerHTML", "message": "Build nodes and set textContent instead." },
+      { "property": "insertAdjacentHTML", "message": "Build nodes and set textContent instead." },
+      { "object": "document", "property": "write", "message": "Build nodes instead." },
+      { "object": "document", "property": "writeln", "message": "Build nodes instead." }
+    ]
+  }
+}

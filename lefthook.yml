@@ -1,3 +1,4 @@
+lefthook: node_modules/.bin/lefthook
 pre-commit:
   jobs:
     - name: secrets
