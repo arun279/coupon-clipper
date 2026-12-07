@@ -12,7 +12,9 @@ export default defineConfig({
       include: ["src/**/*.ts"],
       thresholds: {
         "src/kroger.ts": fullCoverage,
+        "src/requests.ts": fullCoverage,
         "src/transport.ts": fullCoverage,
+        "src/select.ts": fullCoverage,
         "src/shape.ts": fullCoverage,
       },
     },

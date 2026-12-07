@@ -6,7 +6,7 @@ import {
   preferencesRequest,
   type Request,
   totalsRequest,
-} from "../src/kroger.ts";
+} from "../src/requests.ts";
 import {
   type Browser,
   fetchInPage,

@@ -1,18 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   type ClipReply,
-  type Coupon,
   classifyClip,
-  clipRequest,
-  listRequest,
-  preferencesRequest,
   type Reply,
   readContext,
   readList,
   readTotals,
   retryAt,
-  selectCoupons,
-  totalsRequest,
 } from "../src/kroger.ts";
 import {
   clipReply,
@@ -309,100 +303,6 @@ describe("classifyClip", () => {
     ["service unavailable page", html(503), { kind: "failing" }],
   ])("%s", (_, reply, expected) => {
     expect(classifyClip(reply)).toEqual(expected);
-  });
-});
-
-describe("selectCoupons", () => {
-  const coupon = (id: string, extra: Partial<Coupon> = {}): Coupon => ({
-    id,
-    addedToCard: false,
-    canBeAddedToCard: true,
-    boostOnly: false,
-    ...extra,
-  });
-
-  it("drops clipped, unclippable and Boost-only coupons", () => {
-    const picked = selectCoupons([
-      coupon("a", { addedToCard: true }),
-      coupon("b", { canBeAddedToCard: false }),
-      coupon("c", { boostOnly: true }),
-      coupon("d"),
-    ]);
-    expect(picked).toEqual({ eligible: [coupon("d")], boostSkipped: 1 });
-  });
-
-  it("keeps Kroger's order and the first copy of a repeated coupon", () => {
-    const picked = selectCoupons([
-      coupon("b"),
-      coupon("a"),
-      coupon("b", { addedToCard: true }),
-      coupon("c"),
-    ]);
-    expect(picked.eligible.map((c) => c.id)).toEqual(["b", "a", "c"]);
-  });
-
-  it("counts only Boost coupons that could have been added", () => {
-    const picked = selectCoupons([
-      coupon("a", { boostOnly: true }),
-      coupon("b", { boostOnly: true, canBeAddedToCard: false }),
-      coupon("c", { boostOnly: true, addedToCard: true }),
-      coupon("a", { boostOnly: true }),
-    ]);
-    expect(picked).toEqual({ eligible: [], boostSkipped: 1 });
-  });
-
-  it("selects recorded coupons in the order Kroger listed them", () => {
-    const reply = readList(json(200, listBody(recordedCoupons, false)));
-    const coupons = reply.kind === "page" ? reply.coupons : [];
-    const expected = recordedCoupons.filter(
-      (c) =>
-        !c.addedToCard && c.canBeAddedToCard && !c.specialSavings.some((s) => s.name === "BME"),
-    );
-    expect(selectCoupons(coupons).eligible.map((c) => c.id)).toEqual(expected.map((c) => c.id));
-    expect(expected.length).toBeGreaterThan(70);
-  });
-});
-
-describe("requests", () => {
-  const headers = { "x-facility-id": "01400473" };
-
-  it("asks for store preferences with a POST and the web channel header", () => {
-    expect(preferencesRequest).toEqual({
-      method: "POST",
-      path: "/atlas/v1/modality/preferences?filter.restrictLafToFc=false",
-      headers: {
-        accept: "application/json, text/plain, */*",
-        "content-type": "application/json",
-        "x-kroger-channel": "WEB",
-      },
-      body: null,
-    });
-  });
-
-  it("pages unclipped coupons 72 at a time by item offset", () => {
-    expect(listRequest(headers, 144)).toEqual({
-      method: "GET",
-      path: "/atlas/v1/savings-coupons/v2/coupons?projections=coupons.compact&filter.status=unclipped&page.size=72&page.offset=144",
-      headers,
-      body: null,
-    });
-  });
-
-  it("reads totals from a one-coupon page at the start", () => {
-    expect(totalsRequest(headers)).toMatchObject({
-      method: "GET",
-      path: "/atlas/v1/savings-coupons/v2/coupons?projections=coupons.compact&filter.status=unclipped&page.size=1&page.offset=0",
-    });
-  });
-
-  it("clips one coupon by id", () => {
-    const request = clipRequest(headers, 'id"with quote');
-    expect(request).toEqual({
-      method: "POST",
-      path: "/atlas/v1/savings-coupons/v1/clip-unclip",
-      headers,
-      body: JSON.stringify({ action: "CLIP", couponId: 'id"with quote' }),
-    });
   });
 });
 
