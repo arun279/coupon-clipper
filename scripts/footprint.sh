@@ -28,7 +28,7 @@ lines() {
 
 scores() {
   if [[ -d $1/src ]]; then
-    fta "$1/src" --json | jq 'map({"src/\(.file_name)": (.fta_score * 10 | round / 10)}) | add // {}'
+    fta "$1/src" "${fta_options[@]}" --json | jq 'map({"src/\(.file_name)": .fta_score}) | add // {}'
   else
     echo '{}'
   fi
@@ -36,34 +36,41 @@ scores() {
 
 base_tree=$(extract "$base" base)
 head_tree=$(extract "$head" head)
+gate=$(jq -er '.scripts.maintainability | capture("^fta src (?<options>.*) --score-cap (?<cap>[0-9]+)$")' "$head_tree/package.json")
+cap=$(jq -er .cap <<<"$gate")
+read -ra fta_options <<<"$(jq -er .options <<<"$gate")"
+base_scores=$(scores "$base_tree")
+head_scores=$(scores "$head_tree")
+base_lines=$(lines "$base_tree")
+head_lines=$(lines "$head_tree")
+diff_stat=""
+if exists "$base"; then
+  diff_stat=$(git diff --shortstat "$base" "$head")
+fi
 
 echo "Footprint of $(git rev-parse --short "$head") against $(git rev-parse --short "$base" 2>/dev/null || echo "nothing")"
 echo
 echo "### Gated"
 echo
-echo "The gates check fails when a file's FTA maintainability score is above the limit; lower is better."
+echo "The gates check fails when a source file's FTA maintainability score is above $cap; lower is better."
 echo
-jq -nr --argjson base "$(scores "$base_tree")" --argjson head "$(scores "$head_tree")" --argjson limit "$(jq .score_cap "$head_tree/fta.json")" '
-  def cell: if . == null then "-" else tostring end;
-  "| File | Limit | Base | Head | Result |",
-  "| --- | ---: | ---: | ---: | --- |",
-  ($base * $head | keys[] | "| \(.) | \($limit) | \($base[.] | cell) | \($head[.] | cell) | \(if $head[.] == null then "removed" elif $head[.] > $limit then "fail" else "pass" end) |")'
+jq -nr --argjson base "$base_scores" --argjson head "$head_scores" --argjson cap "$cap" '
+  def cell: if . == null then "-" else . * 10 | round / 10 | tostring end;
+  "| File | Base | Head | Result |",
+  "| --- | ---: | ---: | --- |",
+  ($base * $head | keys[] | "| \(.) | \($base[.] | cell) | \($head[.] | cell) | \(if $head[.] == null then "removed" elif $head[.] > $cap then "fail" else "pass" end) |")'
 echo
-echo "The gates and mutation checks also enforce, without a number here:"
-echo "- no comments in any file"
-echo "- cognitive complexity of at most $(jq '.linter.rules.complexity.noExcessiveCognitiveComplexity.options.maxAllowedComplexity' "$head_tree/biome.json") per function (Biome)"
-echo "- cyclomatic complexity of at most $(jq '.rules["eslint/complexity"][1].max' "$head_tree/.oxlintrc.json") per function (oxlint)"
-echo "- the coverage thresholds in vitest.config.ts and the mutation score minimums in scripts/check-mutation.ts"
+echo "The gates and mutation checks also fail on lint and complexity rules, type errors, dead code, duplication, spelling, comments, coverage and mutation score minimums; those limits are in the repo's config files."
 echo
 echo "### Size, not gated"
 echo
-jq -nr --argjson base "$(lines "$base_tree")" --argjson head "$(lines "$head_tree")" '
+jq -nr --argjson base "$base_lines" --argjson head "$head_lines" '
   def cell: if . == null then "-" else tostring end;
   def change: if .[0] == null or .[1] == null then "-" else .[1] - .[0] | if . > 0 then "+\(.)" else tostring end end;
   "| Area | Base | Head | Change |",
   "| --- | ---: | ---: | ---: |",
   ($base * $head | keys[] | "| \(.) | \($base[.] | cell) | \($head[.] | cell) | \([$base[.], $head[.]] | change) |")'
-if exists "$base"; then
+if [[ -n $diff_stat ]]; then
   echo
-  echo "Diff:$(git diff --shortstat "$base" "$head")"
+  echo "Diff:$diff_stat"
 fi
