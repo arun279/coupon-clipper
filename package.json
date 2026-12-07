@@ -23,13 +23,16 @@
     "vulnerabilities": "osv-scanner scan source --lockfile pnpm-lock.yaml",
     "signatures": "pnpm audit signatures",
     "sast": "opengrep scan --config security-rules.yml --error .",
+    "browser": "pnpm build && playwright test",
     "footprint": "scripts/footprint.sh",
-    "release-check": "pnpm check && pnpm fuzz && pnpm secrets-history && pnpm mutation && pnpm vulnerabilities && pnpm signatures && pnpm sast",
+    "release-check": "pnpm check && pnpm fuzz && pnpm secrets-history && pnpm mutation && pnpm vulnerabilities && pnpm signatures && pnpm sast && pnpm browser",
     "package": "pnpm release-check && pnpm build && rm -f coupon-clipper.zip && cd dist && zip -qrX ../coupon-clipper.zip ."
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@biomejs/biome": "2.6.9",
     "@csstools/css-tokenizer": "4.0.3",
+    "@playwright/test": "1.65.1",
     "@size-limit/file": "14.3.0",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
