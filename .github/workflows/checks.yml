@@ -1,0 +1,60 @@
+name: checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions: {}
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  gates:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          tools: shfmt
+      - run: pnpm check
+      - run: pnpm fuzz
+
+  mutation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: reports/stryker-incremental.json
+          key: stryker-${{ hashFiles('pnpm-lock.yaml', 'stryker.config.json', 'vitest.config.ts') }}-${{ github.sha }}
+          restore-keys: stryker-${{ hashFiles('pnpm-lock.yaml', 'stryker.config.json', 'vitest.config.ts') }}-
+      - run: pnpm exec stryker run --incremental ${{ github.event_name == 'push' && '--force' || '' }}
+      - run: node scripts/check-mutation.ts
+
+  security:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          tools: betterleaks osv-scanner opengrep
+      - run: pnpm secrets-history
+      - run: pnpm vulnerabilities
+      - run: pnpm signatures
+      - run: pnpm sast

@@ -1,0 +1,37 @@
+name: footprint
+on: pull_request
+permissions: {}
+concurrency:
+  group: footprint-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  footprint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          tools: scc
+      - run: pnpm exec scripts/footprint.sh "$BASE" "$HEAD" >"$RUNNER_TEMP/footprint.md"
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+      - run: |
+          existing=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("Footprint of "))) | .id' | head -n 1)
+          if [[ -n $existing ]]; then
+            gh api --silent --method PATCH "repos/$REPO/issues/comments/$existing" -F "body=@$RUNNER_TEMP/footprint.md"
+          else
+            gh api --silent "repos/$REPO/issues/$PR/comments" -F "body=@$RUNNER_TEMP/footprint.md"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
