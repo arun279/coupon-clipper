@@ -10,6 +10,7 @@ const minimumScore = new Map([
   ["src/shape.ts", 90],
   ["src/state.ts", 90],
   ["src/transport.ts", 80],
+  ["src/worker.ts", 80],
 ]);
 
 const DETECTED = new Set(["Killed", "Timeout"]);
@@ -27,11 +28,24 @@ const statusesOf = (file: unknown): string[] | undefined => {
   return statuses.every((status) => typeof status === "string") ? statuses : undefined;
 };
 
-const report: unknown = JSON.parse(readFileSync(REPORT, "utf8"));
-const files =
-  typeof report === "object" && report !== null && "files" in report ? report.files : undefined;
-if (typeof files !== "object" || files === null) {
-  throw new Error(`${REPORT} has no files`);
+const filesOf = (path: string): [string, unknown][] => {
+  const report: unknown = JSON.parse(readFileSync(path, "utf8"));
+  const files =
+    typeof report === "object" && report !== null && "files" in report ? report.files : undefined;
+  if (typeof files !== "object" || files === null) {
+    throw new Error(`${path} has no files`);
+  }
+  return Object.entries(files);
+};
+
+const reports = process.argv.length > 2 ? process.argv.slice(2) : [REPORT];
+const files: Record<string, { mutants: unknown[] }> = {};
+for (const [path, file] of reports.flatMap(filesOf)) {
+  const mutants: unknown[] =
+    typeof file === "object" && file !== null && "mutants" in file && Array.isArray(file.mutants)
+      ? file.mutants
+      : [];
+  files[path] = { mutants: [...(files[path]?.mutants ?? []), ...mutants] };
 }
 
 const problems = Object.entries(files).flatMap(([path, file]: [string, unknown]) => {

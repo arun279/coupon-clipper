@@ -24,10 +24,25 @@ jobs:
       - run: pnpm fuzz
 
   mutation:
+    name: mutation (${{ matrix.shard.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - name: core
+            mutate: src/**/*.ts,!src/background.ts,!src/popup-page.ts,!src/worker.ts
+          - name: worker-1
+            mutate: src/worker.ts:1-175
+          - name: worker-2
+            mutate: src/worker.ts:176-250
+          - name: worker-3
+            mutate: src/worker.ts:251-331
+          - name: worker-4
+            mutate: src/worker.ts:332-400
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -36,10 +51,32 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: reports/stryker-incremental.json
-          key: stryker-${{ hashFiles('pnpm-lock.yaml', 'stryker.config.json', 'vitest.config.ts') }}-${{ github.sha }}
-          restore-keys: stryker-${{ hashFiles('pnpm-lock.yaml', 'stryker.config.json', 'vitest.config.ts') }}-
-      - run: pnpm exec stryker run --incremental ${{ github.event_name == 'push' && '--force' || '' }}
-      - run: node scripts/check-mutation.ts
+          key: stryker-${{ matrix.shard.name }}-${{ hashFiles('pnpm-lock.yaml', 'stryker.config.json', 'vitest.config.ts') }}-${{ github.sha }}
+          restore-keys: stryker-${{ matrix.shard.name }}-${{ hashFiles('pnpm-lock.yaml', 'stryker.config.json', 'vitest.config.ts') }}-
+      - run: pnpm exec stryker run --incremental --mutate "$MUTATE" ${{ github.event_name == 'push' && '--force' || '' }}
+        env:
+          MUTATE: ${{ matrix.shard.mutate }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mutation-${{ matrix.shard.name }}
+          path: reports/mutation/mutation.json
+          retention-days: 1
+
+  mutation-score:
+    needs: mutation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: mutation-*
+          path: reports
+      - run: node scripts/check-mutation.ts reports/mutation-*/mutation.json
 
   security:
     runs-on: ubuntu-24.04

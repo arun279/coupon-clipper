@@ -24,7 +24,7 @@ import {
 } from "../src/run.ts";
 import { at } from "../src/shape.ts";
 import type { Outcome, Result } from "../src/state.ts";
-import { exchangeFor, isRefusal } from "./kroger-replies.ts";
+import { exchangeFor, isRefusal, requestKind } from "./kroger-replies.ts";
 
 const MARK = "cc-00000000-0000-4000-8000-000000000001";
 const OTHER = "cc-00000000-0000-4000-8000-000000000002";
@@ -85,15 +85,6 @@ const anyAnswer = fc.constantFrom<Answer>(
   { kind: "access", granted: true },
   { kind: "exchange", exchange: { kind: "signedOut" } },
 );
-
-const requestKind = ({ path }: Request) =>
-  path.includes("modality")
-    ? "context"
-    : path.includes("clip-unclip")
-      ? "clip"
-      : path.includes("page.size=1&")
-        ? "totals"
-        : "list";
 
 const oddsArb = fc.constantFrom(3, 30, 400);
 

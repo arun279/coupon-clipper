@@ -3,7 +3,7 @@ import type { Reply, Request } from "../src/kroger.ts";
 import type { Exchange } from "../src/transport.ts";
 import { clipReply, html, json, listBody, preferences } from "./replies.ts";
 
-const couponArb = fc.record({
+export const couponArb = fc.record({
   id: fc.constantFrom("101", "102", "103", "104", "105", "106", "107", "108"),
   addedToCard: fc.constantFrom(false, false, false, true),
   canBeAddedToCard: fc.constantFrom(true, true, true, false),
@@ -11,7 +11,7 @@ const couponArb = fc.record({
   savings: fc.integer({ min: 0, max: 50 }),
 });
 
-const listReply = (coupons: readonly unknown[], hasMore: boolean, cardTotal: number) => {
+export const listReply = (coupons: readonly unknown[], hasMore: boolean, cardTotal: number) => {
   const body = listBody(coupons, hasMore);
   const standard = {
     clippedCount: 3,
@@ -25,8 +25,17 @@ const listReply = (coupons: readonly unknown[], hasMore: boolean, cardTotal: num
   });
 };
 
-const contextReply = json(200, preferences);
+export const contextReply = json(200, preferences);
 const cardFullReply = json(422, { errors: { code: "TooManyCouponsOnCard" } });
+
+export const requestKind = ({ path }: Request) =>
+  path.includes("modality")
+    ? "context"
+    : path.includes("clip-unclip")
+      ? "clip"
+      : path.includes("page.size=1&")
+        ? "totals"
+        : "list";
 
 export const isRefusal = ({ status, contentType }: Reply) =>
   status === 403 || status === 429 || (status < 300 && !contentType.includes("json"));
