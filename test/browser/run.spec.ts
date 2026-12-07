@@ -65,6 +65,23 @@ test.describe("with a coupons page that never finishes loading", () => {
   });
 });
 
+test.describe("with room on the card for only half of a wave", () => {
+  test.use({ setup: { ...usual, coupons: 255, onCard: 245 } });
+
+  test("stops at Kroger's card-full reply and counts every clip that landed", async ({
+    extension,
+    kroger,
+  }) => {
+    const popup = await extension.popup();
+    await clipAll(popup);
+    await expect(heading(popup)).toHaveText("Your card is full");
+    await expect(popup.locator(".count")).toHaveText("5 of 10 clipped");
+    expect(kroger.card.size).toBe(250);
+    expect(apiCalls(kroger).filter((call) => call === CLIP)).toHaveLength(10);
+    await quiet(extension);
+  });
+});
+
 test.describe("with everything already on the card", () => {
   test.use({ setup: { ...usual, onCard: 5 } });
 

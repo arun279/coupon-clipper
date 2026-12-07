@@ -131,7 +131,7 @@ const flightReply = (flight: string): Reply | "signedOut" => {
     case "failing":
       return json(500, {});
     case "full":
-      return json(422, { errors: { code: "TooManyCouponsOnCard" } });
+      return clipReply("cardFull");
     default:
       return json(200, { data: { modalityPreferences: {} } });
   }

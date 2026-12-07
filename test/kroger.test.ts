@@ -288,7 +288,7 @@ describe("classifyClip", () => {
     ["already added", clipReply("alreadyAdded"), { kind: "alreadyClipped" }],
     ["coupon not available", clipReply("notAvailable"), { kind: "refused" }],
     ["missing store headers on clip", clipReply("missingLaf"), { kind: "refused" }],
-    ["card full", json(422, { errors: { code: "TooManyCouponsOnCard" } }), { kind: "cardFull" }],
+    ["card full, as Kroger sent it at 250 coupons", clipReply("cardFull"), { kind: "cardFull" }],
     ["a 422 without an error code", json(422, { errors: {} }), { kind: "unexpected" }],
     [
       "a 422 with a numeric error code",

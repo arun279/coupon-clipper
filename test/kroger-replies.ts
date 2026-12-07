@@ -26,7 +26,6 @@ export const listReply = (coupons: readonly unknown[], hasMore: boolean, cardTot
 };
 
 export const contextReply = json(200, preferences);
-const cardFullReply = json(422, { errors: { code: "TooManyCouponsOnCard" } });
 
 export const requestKind = ({ path }: Request) =>
   path.includes("modality")
@@ -64,7 +63,7 @@ const goodReply = (request: Request): fc.Arbitrary<Reply> => {
       clipReply("alreadyAdded"),
       clipReply("notAvailable"),
       clipReply("notAvailable"),
-      cardFullReply,
+      clipReply("cardFull"),
     );
   }
   if (request.path.includes("page.size=1&")) {

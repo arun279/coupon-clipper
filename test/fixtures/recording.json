@@ -4213,6 +4213,16 @@
           }
         }
       }
+    },
+    "cardFull": {
+      "status": 422,
+      "body": {
+        "errors": {
+          "reason": "This card already been loaded with maximum number of coupons.",
+          "code": "TooManyCouponsOnCard",
+          "statusCode": 422
+        }
+      }
     }
   }
 }

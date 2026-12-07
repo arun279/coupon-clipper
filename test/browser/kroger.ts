@@ -25,6 +25,7 @@ interface Hit {
 }
 
 const KROGER = "www.kroger.com";
+const CARD_LIMIT = 250;
 const LOGIN = "login.kroger.com";
 const COUPONS_PAGE =
   '<!doctype html><title>Coupons</title><main>Coupons</main><img src="/coupons.png" alt="">';
@@ -85,9 +86,13 @@ export const createKroger = (setup: KrogerSetup) => {
     clips.mostOpen = Math.max(clips.mostOpen, clips.open);
     await sleep(setup.clipMs);
     clips.open -= 1;
-    if (typeof id === "string") {
-      card.add(id);
+    if (typeof id !== "string") {
+      return answerOf(clipReply("notAvailable"));
     }
+    if (!card.has(id) && card.size >= CARD_LIMIT) {
+      return answerOf(clipReply("cardFull"));
+    }
+    card.add(id);
     return answerOf(clipReply("success"));
   };
 
