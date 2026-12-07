@@ -66,3 +66,11 @@ rules:
           - metavariable-regex:
               metavariable: $FILE
               regex: ^["'`](https?:)?//
+
+  - id: generated-runs-end-on-failure
+    languages: [typescript]
+    severity: ERROR
+    message: "A property over fc.gen() must pass { endOnFailure: true }, because shrinking a long generated run runs out of memory."
+    patterns:
+      - pattern: fc.assert(fc.property(..., fc.gen(), ...), ...)
+      - pattern-not: "fc.assert($PROPERTY, {..., endOnFailure: true, ...})"
