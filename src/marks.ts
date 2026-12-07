@@ -1,38 +1,37 @@
 const KROGER = "https://www.kroger.com";
-const COUPONS = "/savings/cl/coupons/";
+const SIGNIN = "/signin";
 const MARK = /^cc-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-export type Place = "ready" | "waiting" | "refused" | "unreadable";
+type Place = "ready" | "waiting" | "signinLoaded" | "refused" | "unreadable";
 
 export const isMark = (value: unknown): value is string =>
   typeof value === "string" && MARK.test(value);
 
 export const newMark = () => `cc-${crypto.randomUUID()}`;
 
-export const signinUrl = (mark: string) =>
-  `${KROGER}/signin?redirectUrl=${encodeURIComponent(`${COUPONS}#${mark}`)}`;
+const landing = (mark: string) => `/savings/cl/coupons/#${mark}`;
 
-const markOf = (url: URL) => {
-  if (url.pathname === COUPONS) {
-    return url.hash.slice(1);
-  }
-  const target = url.pathname === "/signin" ? url.searchParams.get("redirectUrl") : null;
-  return target?.startsWith(`${COUPONS}#`) === true ? target.slice(COUPONS.length + 1) : "";
-};
+export const signinUrl = (mark: string) =>
+  `${KROGER}${SIGNIN}?redirectUrl=${encodeURIComponent(landing(mark))}`;
 
 const onKroger = (url: string | undefined) => {
   const parsed = URL.parse(url ?? "");
   return parsed?.origin === KROGER ? parsed : null;
 };
 
+const landed = (url: URL) => `${url.pathname}${url.hash}`;
+
+const heading = (url: URL) =>
+  url.pathname === SIGNIN ? url.searchParams.get("redirectUrl") : landed(url);
+
 export const carriesMark = (url: string | undefined, marks: readonly string[]) => {
   const parsed = onKroger(url);
-  return parsed !== null && marks.includes(markOf(parsed));
+  return parsed !== null && marks.some((mark) => heading(parsed) === landing(mark));
 };
 
 export const place = (url: string | undefined, complete: boolean, mark: string): Place => {
   const parsed = onKroger(url);
-  if (parsed?.pathname === COUPONS && parsed.hash === `#${mark}`) {
+  if (parsed !== null && landed(parsed) === landing(mark)) {
     return "ready";
   }
   if (!complete) {
@@ -41,5 +40,8 @@ export const place = (url: string | undefined, complete: boolean, mark: string):
   if (url === undefined) {
     return "unreadable";
   }
-  return parsed === null || parsed.pathname === "/connect-auth" ? "waiting" : "refused";
+  if (parsed === null || parsed.pathname === "/connect-auth") {
+    return "waiting";
+  }
+  return heading(parsed) === landing(mark) ? "signinLoaded" : "refused";
 };
