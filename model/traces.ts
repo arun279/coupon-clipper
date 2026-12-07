@@ -117,7 +117,7 @@ const witnesses = (dir: string) =>
     const config = join(dir, `${file}.cfg`);
     const dump = join(dir, `${file}.json`);
     writeFileSync(config, witnessConfig(name, isAction));
-    const out = tlc(config, ["-dumpTrace", "json", dump]);
+    const out = tlc(config, ["-dumpTrace", "json", dump], "1");
     if (!out.includes("is violated")) {
       throw new Error(`no trace reaches ${file}`);
     }
