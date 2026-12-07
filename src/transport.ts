@@ -128,7 +128,6 @@ const toExchange = (results: unknown): Exchange => {
 
 const causeOf = async (browser: Browser, tabId: number): Promise<FailureCause> => {
   try {
-    browser.tabs.get(tabId);
     const tab = await browser.tabs.get(tabId);
     if (tab.frozen === true || tab.discarded === true) {
       return "frozenOrTimedOut";
