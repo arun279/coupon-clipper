@@ -1,20 +1,29 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 
 const SPLIT = "src/worker.ts";
-const PARTS = 3;
-const REST = ["src/**/*.ts", "!src/background.ts", "!src/popup-page.ts", `!${SPLIT}`].join(",");
+const SPLIT_PARTS = 3;
+const FILE_PARTS = 3;
+const SKIPPED = ["src/background.ts", "src/popup-page.ts", SPLIT];
+
+interface Bin {
+  weight: number;
+  files: readonly string[];
+}
+
+const weigh = (source: readonly string[]) => {
+  let inInterface = false;
+  return source.map((line) => {
+    inInterface = (inInterface || /^(export )?interface /.test(line)) && line !== "}";
+    return inInterface ? 0 : line.trim().length;
+  });
+};
+
+const sumOf = (values: readonly number[]) => values.reduce((acc, value) => acc + value, 0);
 
 const lines = readFileSync(SPLIT, "utf8").split("\n");
-let inInterface = false;
-const weights = lines.map((line) => {
-  inInterface = (inInterface || /^(export )?interface /.test(line)) && line !== "}";
-  return inInterface ? 0 : line.trim().length;
-});
-let sum = 0;
-const reached = weights.map((weight) => {
-  sum += weight;
-  return sum;
-});
+const weights = weigh(lines);
+const sum = sumOf(weights);
+const reached = weights.map((_, index) => sumOf(weights.slice(0, index + 1)));
 const cuts = lines.flatMap((line, index) =>
   line === "" && lines[index + 1]?.startsWith("  const ") ? [index + 1] : [],
 );
@@ -24,11 +33,31 @@ const nearest = (target: number) =>
     Math.abs(share(cut) - target) < Math.abs(share(best) - target) ? cut : best,
   );
 const ends = [
-  ...new Set(Array.from({ length: PARTS - 1 }, (_, part) => nearest((part + 1) / PARTS))),
+  ...new Set(
+    Array.from({ length: SPLIT_PARTS - 1 }, (_, part) => nearest((part + 1) / SPLIT_PARTS)),
+  ),
   lines.length,
 ];
+
+const bins = globSync("src/*.ts")
+  .filter((file) => !SKIPPED.includes(file))
+  .map((file) => ({ file, weight: sumOf(weigh(readFileSync(file, "utf8").split("\n"))) }))
+  .sort((a, b) => b.weight - a.weight || a.file.localeCompare(b.file))
+  .reduce(
+    (packed, { file, weight }) => {
+      const lightest = packed.reduce((best, bin) => (bin.weight < best.weight ? bin : best));
+      return packed.map((bin) =>
+        bin === lightest ? { weight: bin.weight + weight, files: [...bin.files, file] } : bin,
+      );
+    },
+    Array.from({ length: FILE_PARTS }, (): Bin => ({ weight: 0, files: [] })),
+  );
+
 const shards = [
-  { name: "core", mutate: REST },
+  ...bins.map((bin, part) => ({
+    name: `files-${part + 1}`,
+    mutate: [...bin.files].sort().join(","),
+  })),
   ...ends.map((end, part) => ({
     name: `worker-${part + 1}`,
     mutate: `${SPLIT}:${(ends[part - 1] ?? 0) + 1}-${end}`,
