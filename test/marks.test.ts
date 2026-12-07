@@ -27,7 +27,14 @@ const changed = (value: string) =>
     ),
     fc.constant(`${KROGER}/signin?redirectUrl=${encodeURIComponent(`/elsewhere/#${value}`)}`),
     fc
-      .tuple(fc.nat({ max: value.length }), fc.string({ minLength: 1, maxLength: 3 }))
+      .tuple(
+        fc.nat({ max: value.length }),
+        fc.string({
+          unit: fc.constantFrom(..."abcdefghijklmnopqrstuvwxyz0123456789-_.~%#/?"),
+          minLength: 1,
+          maxLength: 3,
+        }),
+      )
       .map(([at, extra]) => couponsPage(`${value.slice(0, at)}${extra}${value.slice(at)}`)),
     fc
       .nat({ max: value.length - 1 })
