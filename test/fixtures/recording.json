@@ -1,0 +1,4218 @@
+{
+  "recordedAt": "2026-11-30",
+  "preferences": {
+    "data": {
+      "modalityPreferences": {
+        "activeModality": "PICKUP",
+        "lafObject": [
+          {
+            "modality": {
+              "type": "PICKUP",
+              "handoffLocation": {
+                "storeId": "01400473",
+                "facilityId": "92600"
+              },
+              "handoffAddress": {
+                "address": {
+                  "addressLines": ["20 W 6th St"],
+                  "cityTown": "Newport",
+                  "name": "Newport",
+                  "postalCode": "41071",
+                  "stateProvince": "KY",
+                  "residential": false,
+                  "countryCode": "US"
+                },
+                "location": {
+                  "lat": 39.0894902,
+                  "lng": -84.494807
+                }
+              }
+            },
+            "sources": [
+              {
+                "storeId": "01400473",
+                "facilityId": "92600"
+              }
+            ],
+            "assortmentKeys": ["461fe33c-6186-422d-a40e-d7a2ff526dc9"],
+            "listingKeys": ["01400473"]
+          }
+        ],
+        "geoLocationV1": {
+          "id": "00000000-0000-4000-8000-000000000000",
+          "proxyStore": "01400998"
+        }
+      }
+    }
+  },
+  "couponsEnvelope": {
+    "meta": {
+      "coupons": {
+        "userSavingsInfoByType": {
+          "standard": {
+            "clippedCount": 151,
+            "clippedSavingsTotalValue": 498.62000000000006,
+            "expiringCount": 101,
+            "unclippedCount": 79
+          }
+        },
+        "page": {
+          "offset": 0,
+          "size": 72,
+          "hasMore": true
+        }
+      }
+    }
+  },
+  "coupons": [
+    {
+      "id": "4259310",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 20,
+      "value": 20,
+      "title": "Save $20.00 When You Spend $75.00",
+      "specialSavings": [
+        {
+          "name": "CL",
+          "displayName": "Pickup & Delivery Only"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4259374",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2,
+      "value": 2,
+      "title": "Get 4x POINTS",
+      "specialSavings": [
+        {
+          "name": "4XGCEVENT",
+          "displayName": "4X Gift Card Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4257003",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2,
+      "value": 2,
+      "title": "Get 4x POINTS",
+      "specialSavings": [
+        {
+          "name": "4XGCEVENT",
+          "displayName": "4X Gift Card Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4266340",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 75,
+      "value": 75,
+      "title": "Save 75%",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4266342",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2,
+      "value": 2,
+      "title": "4X Points on Delivery for Boost Members",
+      "specialSavings": [
+        {
+          "name": "BME",
+          "displayName": "Boost Member Exclusive"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4266341",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 0,
+      "value": 0,
+      "title": "Free Express Delivery for Boost Members",
+      "specialSavings": [
+        {
+          "name": "BME",
+          "displayName": "Boost Member Exclusive"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264040",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1.59,
+      "value": 1.59,
+      "title": "$1.59",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4262559",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 5,
+      "value": 5,
+      "title": "Save $5.00 on 5",
+      "specialSavings": [
+        {
+          "name": "CL",
+          "displayName": "Pickup & Delivery Only"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251362",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00 on 2",
+      "specialSavings": [
+        {
+          "name": "NSFY",
+          "displayName": "Nutritious Savings For You"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251363",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264129",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 3.99,
+      "value": 3.99,
+      "title": "$3.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4259007",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264027",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2.49,
+      "value": 2.49,
+      "title": "$2.49",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4245811",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 0.5,
+      "value": 0.5,
+      "title": "Save 50¢",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264104",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 3.49,
+      "value": 3.49,
+      "title": "$3.49",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264071",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1.79,
+      "value": 1.79,
+      "title": "$1.79",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264011",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 3.99,
+      "value": 3.99,
+      "title": "$3.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4262342",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "CL",
+          "displayName": "Pickup & Delivery Only"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4245886",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264100",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 3.49,
+      "value": 3.49,
+      "title": "$3.49",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4247921",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 0,
+      "value": 0,
+      "title": "Buy 1, Get 1 Free",
+      "specialSavings": [
+        {
+          "name": "NSFY",
+          "displayName": "Nutritious Savings For You"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4260961",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00 on 2",
+      "specialSavings": [
+        {
+          "name": "CL",
+          "displayName": "Pickup & Delivery Only"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264128",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 5.99,
+      "value": 5.99,
+      "title": "$5.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4262560",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 30,
+      "value": 30,
+      "title": "Save 30%",
+      "specialSavings": [
+        {
+          "name": "CL",
+          "displayName": "Pickup & Delivery Only"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251359",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00 on 4",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4260962",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 20,
+      "value": 20,
+      "title": "Save 20%",
+      "specialSavings": [
+        {
+          "name": "CL",
+          "displayName": "Pickup & Delivery Only"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4262562",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 20,
+      "value": 20,
+      "title": "Save 20%",
+      "specialSavings": [
+        {
+          "name": "CL",
+          "displayName": "Pickup & Delivery Only"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264069",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2.99,
+      "value": 2.99,
+      "title": "$2.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263892",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1.5,
+      "value": 1.5,
+      "title": "Save $1.50 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4262548",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1.5,
+      "value": 1.5,
+      "title": "Save $1.50",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264095",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 3.99,
+      "value": 3.99,
+      "title": "$3.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264074",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2.99,
+      "value": 2.99,
+      "title": "$2.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4260877",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264028",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2.99,
+      "value": 2.99,
+      "title": "$2.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4253551",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4243791",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4262558",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1.25,
+      "value": 1.25,
+      "title": "Save $1.25",
+      "specialSavings": [
+        {
+          "name": "CL",
+          "displayName": "Pickup & Delivery Only"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264120",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 4.99,
+      "value": 4.99,
+      "title": "$4.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4255204",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 0.75,
+      "value": 0.75,
+      "title": "Save 75¢",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264106",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 5.99,
+      "value": 5.99,
+      "title": "$5.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4267002",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264039",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1.99,
+      "value": 1.99,
+      "title": "$1.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264061",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 3.99,
+      "value": 3.99,
+      "title": "$3.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4266367",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 0.75,
+      "value": 0.75,
+      "title": "Save 75¢",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4257166",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1.5,
+      "value": 1.5,
+      "title": "Save $1.50",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4252767",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264116",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 4.99,
+      "value": 4.99,
+      "title": "$4.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264110",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1.49,
+      "value": 1.49,
+      "title": "$1.49",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4252771",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1.5,
+      "value": 1.5,
+      "title": "Save $1.50",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264023",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 4.99,
+      "value": 4.99,
+      "title": "$4.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4257771",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4267005",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00 on 3",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4252769",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264112",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1.49,
+      "value": 1.49,
+      "title": "$1.49",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251005",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4243210",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 4,
+      "value": 4,
+      "title": "Save $4.00 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264099",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 4.99,
+      "value": 4.99,
+      "title": "$4.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4262561",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 20,
+      "value": 20,
+      "title": "Save 20%",
+      "specialSavings": [
+        {
+          "name": "CL",
+          "displayName": "Pickup & Delivery Only"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4259321",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1.5,
+      "value": 1.5,
+      "title": "Save $1.50",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4243439",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1.25,
+      "value": 1.25,
+      "title": "Save $1.25",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264103",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 5.99,
+      "value": 5.99,
+      "title": "$5.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4255387",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 5,
+      "value": 5,
+      "title": "Save $5.00 on 3",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264077",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 6.99,
+      "value": 6.99,
+      "title": "$6.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264122",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 3.49,
+      "value": 3.49,
+      "title": "$3.49",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264042",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 3.49,
+      "value": 3.49,
+      "title": "$3.49",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4260605",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 4,
+      "value": 4,
+      "title": "Save $4.00 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4260957",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "CL",
+          "displayName": "Pickup & Delivery Only"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4260963",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 30,
+      "value": 30,
+      "title": "Save 30%",
+      "specialSavings": [
+        {
+          "name": "CL",
+          "displayName": "Pickup & Delivery Only"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4266105",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 0.75,
+      "value": 0.75,
+      "title": "Save 75¢",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264080",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 12.99,
+      "value": 12.99,
+      "title": "$12.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4266426",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4252822",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264126",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 0.99,
+      "value": 0.99,
+      "title": "99¢",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4257335",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 0,
+      "value": 0,
+      "title": "Free with Purchase",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4255386",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 5,
+      "value": 5,
+      "title": "Save $5.00 on 3",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263867",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251873",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4260601",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 6,
+      "value": 6,
+      "title": "Save $6.00 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4266974",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251360",
+      "addedToCard": false,
+      "canBeAddedToCard": true,
+      "savings": 0.25,
+      "value": 0.25,
+      "title": "Save 25¢",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "unclipped",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4265741",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251105",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264016",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 25,
+      "value": 25,
+      "title": "25% Off American Greetings",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4244362",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4266980",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4196232",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258403",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4262574",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264114",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 6.99,
+      "value": 6.99,
+      "title": "$6.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4243894",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2.5,
+      "value": 2.5,
+      "title": "Save $2.50",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264123",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 12.99,
+      "value": 12.99,
+      "title": "$12.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4265915",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4260912",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264118",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 14.99,
+      "value": 14.99,
+      "title": "$14.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4262577",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2.5,
+      "value": 2.5,
+      "title": "Save $2.50",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251032",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 0.5,
+      "value": 0.5,
+      "title": "Save 50¢",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251017",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4230578",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251404",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 5,
+      "value": 5,
+      "title": "Save $5.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4253086",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263874",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4259838",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "CL",
+          "displayName": "Pickup & Delivery Only"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4257758",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4257756",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 5,
+      "value": 5,
+      "title": "Save $5.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251018",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 0.5,
+      "value": 0.5,
+      "title": "Save 50¢",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4228789",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2.5,
+      "value": 2.5,
+      "title": "Save $2.50",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4265763",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 5,
+      "value": 5,
+      "title": "Save $5.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4243832",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264132",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1.99,
+      "value": 1.99,
+      "title": "$1.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4255420",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264066",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 7.99,
+      "value": 7.99,
+      "title": "$7.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263881",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2.5,
+      "value": 2.5,
+      "title": "Save $2.50",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4243949",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264064",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 7.99,
+      "value": 7.99,
+      "title": "$7.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264098",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 4.99,
+      "value": 4.99,
+      "title": "$4.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4260751",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4253401",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263861",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 5,
+      "value": 5,
+      "title": "Save $5.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4257822",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264057",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3.99,
+      "value": 3.99,
+      "title": "$3.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4260915",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263871",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4243944",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263870",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264059",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2.99,
+      "value": 2.99,
+      "title": "$2.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4257916",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264083",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 7.99,
+      "value": 7.99,
+      "title": "$7.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4262568",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263467",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4253554",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 5,
+      "value": 5,
+      "title": "Save $5.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4256264",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263461",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264085",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 7.99,
+      "value": 7.99,
+      "title": "$7.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4241450",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263458",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1.5,
+      "value": 1.5,
+      "title": "Save $1.50",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264088",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 7.99,
+      "value": 7.99,
+      "title": "$7.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4252772",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4253644",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4259364",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "CL",
+          "displayName": "Pickup & Delivery Only"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4243617",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1.5,
+      "value": 1.5,
+      "title": "Save $1.50",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264090",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 7.99,
+      "value": 7.99,
+      "title": "$7.99",
+      "specialSavings": [
+        {
+          "name": "WDD",
+          "displayName": "Weekly Digital Deals"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4264009",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4257835",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4262977",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3.5,
+      "value": 3.5,
+      "title": "Save $3.50",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4235873",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4248717",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 5,
+      "value": 5,
+      "title": "Save $5.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4257836",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 0.75,
+      "value": 0.75,
+      "title": "Save 75¢",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4254761",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2.5,
+      "value": 2.5,
+      "title": "Save $2.50",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263891",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263480",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263484",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 5,
+      "value": 5,
+      "title": "Save $5.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4260857",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4232624",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 0.25,
+      "value": 0.25,
+      "title": "Save 25¢",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4254092",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4256136",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 0.5,
+      "value": 0.5,
+      "title": "Save 50¢",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4257768",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4254091",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4244892",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 4,
+      "value": 4,
+      "title": "Save $4.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263472",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263469",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1.5,
+      "value": 1.5,
+      "title": "Save $1.50",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4254751",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4237814",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3.5,
+      "value": 3.5,
+      "title": "Save $3.50",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4253408",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 4,
+      "value": 4,
+      "title": "Save $4.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4249682",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4255922",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4226687",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263898",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4259291",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4238307",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4259289",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4259290",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 8,
+      "value": 8,
+      "title": "Save $8.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4243850",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 0.5,
+      "value": 0.5,
+      "title": "Save 50¢",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4255423",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4248563",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4259288",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 4,
+      "value": 4,
+      "title": "Save $4.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4254765",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 4,
+      "value": 4,
+      "title": "Save $4.00 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4259287",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 7,
+      "value": 7,
+      "title": "Save $7.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4243562",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 5,
+      "value": 5,
+      "title": "Save $5.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4266122",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4267086",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4253470",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251415",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4230795",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4253466",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263895",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 10,
+      "value": 10,
+      "title": "Save $10.00 When You Spend $100.00",
+      "specialSavings": [
+        {
+          "name": "GCSE",
+          "displayName": "Gift Card Savings Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4260964",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 20,
+      "value": 20,
+      "title": "Save 20%",
+      "specialSavings": [
+        {
+          "name": "CL",
+          "displayName": "Pickup & Delivery Only"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263857",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 5,
+      "value": 5,
+      "title": "Save $5.00 When You Spend $50.00",
+      "specialSavings": [
+        {
+          "name": "GCSE",
+          "displayName": "Gift Card Savings Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263489",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 5,
+      "value": 5,
+      "title": "Save $5.00 When You Spend $50.00",
+      "specialSavings": [
+        {
+          "name": "GCSE",
+          "displayName": "Gift Card Savings Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4245100",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 0.5,
+      "value": 0.5,
+      "title": "Save 50¢ on 7",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4262564",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 5,
+      "value": 5,
+      "title": "Save $5.00 When You Spend $50.00",
+      "specialSavings": [
+        {
+          "name": "GCSE",
+          "displayName": "Gift Card Savings Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4260590",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 0.5,
+      "value": 0.5,
+      "title": "Save 50¢",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4245101",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4254215",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4254216",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 5,
+      "value": 5,
+      "title": "Save $5.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4260600",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 10,
+      "value": 10,
+      "title": "Save $10.00 When You Spend $100.00",
+      "specialSavings": [
+        {
+          "name": "GCSE",
+          "displayName": "Gift Card Savings Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4265964",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263386",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 10,
+      "value": 10,
+      "title": "Save $10.00 When You Spend $50.00",
+      "specialSavings": [
+        {
+          "name": "GCSE",
+          "displayName": "Gift Card Savings Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4266856",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4263858",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 10,
+      "value": 10,
+      "title": "Save $10.00 When You Spend $50.00",
+      "specialSavings": [
+        {
+          "name": "GCSE",
+          "displayName": "Gift Card Savings Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258411",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3.5,
+      "value": 3.5,
+      "title": "Save $3.50",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258408",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258404",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258400",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251450",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251919",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258392",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258766",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258396",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258767",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258394",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3.5,
+      "value": 3.5,
+      "title": "Save $3.50",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258402",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4242076",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258412",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258768",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258399",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258401",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4266885",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258406",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 4,
+      "value": 4,
+      "title": "Save $4.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251084",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00 on 2",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4253472",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00 on 6",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4251442",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258407",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2.5,
+      "value": 2.5,
+      "title": "Save $2.50",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258398",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258409",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258397",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258395",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 1,
+      "value": 1,
+      "title": "Save $1.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258891",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "General Savings",
+          "displayName": "General Savings"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258393",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 3,
+      "value": 3,
+      "title": "Save $3.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    },
+    {
+      "id": "4258410",
+      "addedToCard": true,
+      "canBeAddedToCard": false,
+      "savings": 2,
+      "value": 2,
+      "title": "Save $2.00",
+      "specialSavings": [
+        {
+          "name": "5XEVENT",
+          "displayName": "5X Event"
+        },
+        {
+          "name": "Expiring Soon",
+          "displayName": "Expiring Soon"
+        }
+      ],
+      "status": "active",
+      "type": "STANDARD"
+    }
+  ],
+  "clipResponses": {
+    "success": {
+      "status": 200,
+      "body": {
+        "data": {
+          "modifiedCoupons": [
+            {
+              "krogerCouponNumber": "800000274131",
+              "loyaltyCardNumber": "000000000000"
+            }
+          ]
+        }
+      }
+    },
+    "alreadyAdded": {
+      "status": 422,
+      "body": {
+        "errors": {
+          "reason": "This coupon has already been added to your account.",
+          "code": "CouponAlreadyAdded",
+          "statusCode": 422,
+          "datetime": {
+            "value": "2026-11-30T01:11:10Z",
+            "timezone": "UTC"
+          }
+        }
+      }
+    },
+    "notAvailable": {
+      "status": 422,
+      "body": {
+        "errors": {
+          "reason": "We are unable to locate the requested coupon",
+          "code": "CouponNotAvailable",
+          "statusCode": 422,
+          "datetime": {
+            "value": "2026-11-30T01:11:20Z",
+            "timezone": "UTC"
+          }
+        }
+      }
+    },
+    "missingLaf": {
+      "status": 422,
+      "body": {
+        "errors": {
+          "reason": "Bad Request",
+          "code": "400",
+          "statusCode": 422,
+          "datetime": {
+            "value": "2026-11-30T01:11:15Z",
+            "timezone": "UTC"
+          }
+        }
+      }
+    },
+    "signedOut": {
+      "status": 401,
+      "body": {
+        "errors": {
+          "reason": "The request must be authenticated",
+          "code": "AUTH_REQUIRED",
+          "statusCode": 401,
+          "datetime": {
+            "value": "2026-11-30T00:48:45Z",
+            "timezone": "UTC"
+          }
+        }
+      }
+    },
+    "listWithoutLaf": {
+      "status": 400,
+      "body": {
+        "errors": {
+          "reason": "LAF objects not found on request",
+          "code": "LAF_OBJECTS_REQUIRED",
+          "statusCode": 400,
+          "datetime": {
+            "value": "2026-11-30T00:39:31Z",
+            "timezone": "UTC"
+          }
+        }
+      }
+    }
+  }
+}

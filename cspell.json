@@ -1,6 +1,18 @@
 {
   "version": "0.2",
   "language": "en",
-  "words": ["Kroger", "kroger", "atlas", "laf", "BME", "vitest", "Akamai", "modality", "unclipped"],
+  "words": [
+    "Akamai",
+    "atlas",
+    "BME",
+    "Kroger",
+    "kroger",
+    "laf",
+    "modality",
+    "unclip",
+    "unclippable",
+    "unclipped",
+    "vitest"
+  ],
   "ignorePaths": ["node_modules", "dist", "reports", "pnpm-lock.yaml", "test/fixtures/**"]
 }

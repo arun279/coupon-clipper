@@ -1,3 +1,19 @@
 import { defineConfig } from "vitest/config";
 
-export default defineConfig({ test: { include: ["test/**/*.test.ts"], passWithNoTests: true } });
+const fullCoverage = { statements: 100, branches: 100, functions: 100, lines: 100 };
+
+export default defineConfig({
+  test: {
+    include: ["test/**/*.test.ts"],
+    setupFiles: ["test/setup.ts"],
+    testTimeout: process.env.FUZZ === "release" ? 120_000 : 5000,
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.ts"],
+      thresholds: {
+        "src/kroger.ts": fullCoverage,
+        "src/shape.ts": fullCoverage,
+      },
+    },
+  },
+});

@@ -11,7 +11,8 @@
     "duplication": "jscpd . --config .jscpd.json --exit-code 1",
     "spelling": "cspell --no-progress --no-must-find-files \"src/**\" \"test/**\"",
     "comments": "node scripts/check-no-comments.ts",
-    "test": "vitest run",
+    "test": "vitest run --coverage",
+    "fuzz": "FUZZ=release vitest run",
     "check": "pnpm lint && pnpm typecheck && pnpm deadcode && pnpm duplication && pnpm spelling && pnpm comments && pnpm test",
     "secrets": "betterleaks git --staged --redact --no-banner",
     "secrets-history": "betterleaks git --redact --no-banner",
@@ -20,7 +21,7 @@
     "signatures": "pnpm audit signatures",
     "sast": "opengrep scan --config security-rules.yml --error .",
     "footprint": "scripts/footprint.sh",
-    "release-check": "pnpm check && pnpm secrets-history && pnpm mutation && pnpm vulnerabilities && pnpm signatures && pnpm sast"
+    "release-check": "pnpm check && pnpm fuzz && pnpm secrets-history && pnpm mutation && pnpm vulnerabilities && pnpm signatures && pnpm sast"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.9",
@@ -29,7 +30,9 @@
     "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/chrome": "0.3.8",
     "@types/node": "26.6.7",
+    "@vitest/coverage-v8": "5.1.1",
     "cspell": "10.5.2",
+    "fast-check": "4.11.0",
     "fta-cli": "3.1.0",
     "jscpd": "5.4.3",
     "knip": "6.48.0",
