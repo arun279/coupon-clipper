@@ -14,7 +14,7 @@
     "workflows": "actionlint && zizmor --offline --no-progress .github",
     "test": "vitest run --coverage",
     "fuzz": "FUZZ=release vitest run",
-    "build": "rm -rf dist && cp -R static dist && esbuild src/background.ts src/popup-page.ts static/popup.css --bundle --minify --format=esm --target=chrome132 --legal-comments=none --entry-names=[name] --outdir=dist",
+    "build": "rm -rf dist && cp -R static dist && esbuild src/background.ts src/popup-page.ts static/popup.css --bundle --minify --format=esm --target=chrome150 --legal-comments=none --entry-names=[name] --outdir=dist",
     "size": "pnpm build && node scripts/check-dist.ts && size-limit",
     "check": "pnpm lint && pnpm typecheck && pnpm deadcode && pnpm duplication && pnpm spelling && pnpm comments && pnpm workflows && pnpm test && pnpm size",
     "secrets": "betterleaks git --staged --redact --no-banner",

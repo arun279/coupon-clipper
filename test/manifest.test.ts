@@ -20,7 +20,7 @@ describe("manifest", () => {
       manifest_version: 3,
       name: "Coupon Clipper for Kroger",
       short_name: "Coupon Clipper",
-      minimum_chrome_version: "132",
+      minimum_chrome_version: "150",
       incognito: "not_allowed",
       permissions: ["scripting", "storage", "alarms"],
       host_permissions: ["https://www.kroger.com/*"],
