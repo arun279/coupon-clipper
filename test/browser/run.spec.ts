@@ -6,7 +6,7 @@ import type { Kroger } from "./kroger.ts";
 const PREFERENCES = "/atlas/v1/modality/preferences";
 const LIST = "/atlas/v1/savings-coupons/v2/coupons";
 const CLIP = "/atlas/v1/savings-coupons/v1/clip-unclip";
-const PAGES = ["/signin", "/savings/cl/coupons/", "/favicon.ico"];
+const PAGES = ["/signin", "/savings/cl/coupons/", "/coupons.png", "/favicon.ico"];
 
 const apiCalls = (kroger: Kroger) =>
   kroger.hits
@@ -49,6 +49,20 @@ test("clips every coupon within the request budget and closes its tab @throttled
     "list 1",
   ]);
   await quiet(extension);
+});
+
+test.describe("with a coupons page that never finishes loading", () => {
+  test.use({ setup: { ...usual, pageMs: null } });
+
+  test("starts clipping within 150 ms of landing on the page", async ({ extension, kroger }) => {
+    const popup = await extension.popup();
+    await clipAll(popup);
+    await expect(heading(popup)).toHaveText("5 coupons clipped");
+    const landed = kroger.hits.find(({ url }) => url.pathname === "/savings/cl/coupons/");
+    const first = kroger.hits.find(({ url }) => url.pathname === PREFERENCES);
+    expect((first?.at ?? Number.POSITIVE_INFINITY) - (landed?.at ?? 0)).toBeLessThan(150);
+    await quiet(extension);
+  });
 });
 
 test.describe("with everything already on the card", () => {

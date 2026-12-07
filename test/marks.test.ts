@@ -61,10 +61,10 @@ describe("marks", () => {
 describe("place", () => {
   const state = fc.boolean();
 
-  it("is ready only on this run's complete coupons page", () => {
+  it("is ready on this run's coupons page as soon as it commits, and refuses another run's only once loaded", () => {
     fc.assert(
       fc.property(twoMarks, state, ([own, other], complete) => {
-        expect(place(couponsPage(own), complete, own)).toBe(complete ? "ready" : "waiting");
+        expect(place(couponsPage(own), complete, own)).toBe("ready");
         expect(place(couponsPage(other), complete, own)).toBe(complete ? "refused" : "waiting");
       }),
     );

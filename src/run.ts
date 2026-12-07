@@ -18,7 +18,7 @@ import { place, signinUrl } from "./marks.ts";
 import type { Outcome, Progress, Result } from "./state.ts";
 import type { Exchange, FailureCause } from "./transport.ts";
 
-export const POLL_PAUSE_MS = 1000;
+export const POLL_PAUSE_MS = 100;
 const WAVE_SIZE = 12;
 export const SIGNIN_DEADLINE_MS = 30_000;
 const FAILED_CLIPS_LIMIT = 3;

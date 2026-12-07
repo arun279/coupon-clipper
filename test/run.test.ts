@@ -72,7 +72,12 @@ const endingPages = [
 
 const pages = fc.oneof(
   { weight: 8, arbitrary: fc.constantFrom(...waitingPages) },
-  { weight: 6, arbitrary: fc.constant(tab(`${KROGER}/savings/cl/coupons/#${MARK}`, true)) },
+  {
+    weight: 6,
+    arbitrary: fc
+      .boolean()
+      .map((complete) => tab(`${KROGER}/savings/cl/coupons/#${MARK}`, complete)),
+  },
   { weight: 1, arbitrary: fc.constantFrom(...endingPages) },
 );
 

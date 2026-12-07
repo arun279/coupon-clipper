@@ -7,6 +7,7 @@ export const usual: KrogerSetup = {
   onCard: 0,
   clipMs: 530,
   listMs: 0,
+  pageMs: 0,
   signedIn: true,
 };
 

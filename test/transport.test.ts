@@ -284,13 +284,14 @@ const pageAnswers = (result: unknown) =>
 const reply = { status: 200, contentType: "application/json", retryAfter: null, body: "{}" };
 
 describe("send", () => {
-  it("injects the request function into the tab's top frame in the isolated world", async () => {
+  it("injects the request function into the tab's top frame in the isolated world without waiting for the page to load", async () => {
     const browser = pageAnswers({ tag: "reply", ...reply });
-    const request = listRequest(headers, 72);
+    const request = listRequest(headers, 1000);
     expect(await send(browser, 7, request)).toEqual({ kind: "reply", reply });
     expect(browser.scripting.executeScript).toHaveBeenCalledWith({
       target: { tabId: 7, frameIds: [0] },
       world: "ISOLATED",
+      injectImmediately: true,
       func: fetchInPage,
       args: [request],
     });

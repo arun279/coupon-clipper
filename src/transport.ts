@@ -23,6 +23,7 @@ export interface Browser {
     executeScript(injection: {
       target: { tabId: number; frameIds: number[] };
       world: "ISOLATED";
+      injectImmediately: true;
       func: typeof fetchInPage;
       args: [Request];
     }): Promise<unknown>;
@@ -142,6 +143,7 @@ const inject = async (browser: Browser, tabId: number, request: Request) =>
   browser.scripting.executeScript({
     target: { tabId, frameIds: [0] },
     world: "ISOLATED",
+    injectImmediately: true,
     func: fetchInPage,
     args: [request],
   });

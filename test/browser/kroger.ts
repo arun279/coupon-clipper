@@ -8,6 +8,7 @@ export interface KrogerSetup {
   onCard: number;
   clipMs: number;
   listMs: number;
+  pageMs: number | null;
   signedIn: boolean;
 }
 
@@ -25,7 +26,8 @@ interface Hit {
 
 const KROGER = "www.kroger.com";
 const LOGIN = "login.kroger.com";
-const COUPONS_PAGE = "<!doctype html><title>Coupons</title><main>Coupons</main>";
+const COUPONS_PAGE =
+  '<!doctype html><title>Coupons</title><main>Coupons</main><img src="/coupons.png" alt="">';
 const LOGIN_PAGE = "<!doctype html><title>Sign In</title><form><input name=email></form>";
 
 const page = (body: string): Answer => ({
@@ -89,6 +91,11 @@ export const createKroger = (setup: KrogerSetup) => {
     return answerOf(clipReply("success"));
   };
 
+  const picture = async (): Promise<Answer> => {
+    await (setup.pageMs === null ? new Promise<never>(() => undefined) : sleep(setup.pageMs));
+    return { status: 200, headers: { "content-type": "image/png" }, body: "" };
+  };
+
   const onKroger = (url: URL, method: string, postData: string | undefined) => {
     switch (url.pathname) {
       case "/signin":
@@ -99,6 +106,8 @@ export const createKroger = (setup: KrogerSetup) => {
         );
       case "/savings/cl/coupons/":
         return page(COUPONS_PAGE);
+      case "/coupons.png":
+        return picture();
       case "/atlas/v1/modality/preferences":
         return answerOf(json(200, preferences));
       case "/atlas/v1/savings-coupons/v2/coupons":

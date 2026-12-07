@@ -31,12 +31,15 @@ export const carriesMark = (url: string | undefined, marks: readonly string[]) =
 };
 
 export const place = (url: string | undefined, complete: boolean, mark: string): Place => {
-  if (url === undefined) {
-    return complete ? "unreadable" : "waiting";
-  }
   const parsed = onKroger(url);
-  if (parsed === null || !complete || parsed.pathname === "/connect-auth") {
+  if (parsed?.pathname === COUPONS && parsed.hash === `#${mark}`) {
+    return "ready";
+  }
+  if (!complete) {
     return "waiting";
   }
-  return parsed.pathname === COUPONS && parsed.hash === `#${mark}` ? "ready" : "refused";
+  if (url === undefined) {
+    return "unreadable";
+  }
+  return parsed === null || parsed.pathname === "/connect-auth" ? "waiting" : "refused";
 };

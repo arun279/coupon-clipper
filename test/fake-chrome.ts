@@ -242,7 +242,7 @@ export const createWorld = (kroger: Kroger, rejects: Rejects) => {
               if (tab !== undefined) {
                 tab.scripted = true;
               }
-              return tab === undefined || tab.status === "loading" || tab.discarded === true
+              return tab?.url === undefined || tab.discarded === true
                 ? fail(new Error("Cannot access contents of the page."))
                 : ok([{ result: page(tab, request) }]);
             },
