@@ -175,6 +175,9 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm exec playwright install chromium
+      - run: |
+          printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile playwright-chromium %s/ms-playwright/chromium-*/chrome-linux64/chrome flags=(unconfined) {\n  userns,\n}\n' "$HOME/.cache" | sudo tee /etc/apparmor.d/playwright-chromium
+          sudo apparmor_parser -r /etc/apparmor.d/playwright-chromium
       - run: pnpm build
       - run: pnpm exec playwright test --shard "$SHARD/2"
         env:

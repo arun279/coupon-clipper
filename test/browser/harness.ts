@@ -31,7 +31,9 @@ const devtoolsUrl = (browser: ChildProcess) =>
         found(url);
       }
     });
-    browser.on("exit", (code) => failed(new Error(`Chromium exited with ${String(code)}`)));
+    browser.on("exit", (code, signal) =>
+      failed(new Error(`Chromium exited with ${String(code ?? signal)}:\n${output}`)),
+    );
   });
 
 const text = (value: unknown) => (typeof value === "string" ? value : "");
