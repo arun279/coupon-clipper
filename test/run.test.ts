@@ -13,7 +13,6 @@ import {
 import { place, signinUrl } from "../src/marks.ts";
 import {
   type Answer,
-  CLIP_PAUSE_MS,
   type Effect,
   type Event,
   next,
@@ -24,8 +23,10 @@ import {
 } from "../src/run.ts";
 import { at } from "../src/shape.ts";
 import type { Outcome, Result } from "../src/state.ts";
+import type { Exchange } from "../src/transport.ts";
 import { type Draw, draws } from "./draws.ts";
-import { exchangeFor, isRefusal, requestKind } from "./kroger-replies.ts";
+import { contextReply, exchangeFor, isRefusal, listReply, requestKind } from "./kroger-replies.ts";
+import { clipReply } from "./replies.ts";
 
 const MARK = "cc-00000000-0000-4000-8000-000000000001";
 const OTHER = "cc-00000000-0000-4000-8000-000000000002";
@@ -125,8 +126,11 @@ const usualAnswer = (effect: Effect, draw: Draw, faults: Faults): Answer => {
         kind: "exchange",
         exchange: draw(exchangeFor(effect.request, faults[requestKind(effect.request)])),
       };
-    case "pause":
-      return done;
+    case "wave":
+      return {
+        kind: "wave",
+        exchanges: effect.requests.map((request) => draw(exchangeFor(request, faults.clip))),
+      };
     case "arm":
     case "record":
     case "progress":
@@ -137,8 +141,7 @@ const usualAnswer = (effect: Effect, draw: Draw, faults: Faults): Answer => {
   }
 };
 
-const pauseOf = (effect: Effect) =>
-  effect.kind === "pause" ? effect.ms : effect.kind === "poll" ? effect.pause : 0;
+const pauseOf = (effect: Effect) => (effect.kind === "poll" ? effect.pause : 0);
 
 const drive = (draw: Draw, stopChance = 40): Taken[] => {
   let step = start(MARK, WINDOW);
@@ -197,18 +200,77 @@ const working = (taken: readonly Taken[]) =>
     taken.findIndex(({ effect }) => effect.kind === "decide"),
   );
 
+const exchangesOf = ({ answer }: Event): readonly Exchange[] => {
+  if (answer.kind === "exchange") {
+    return [answer.exchange];
+  }
+  return answer.kind === "wave" ? answer.exchanges : [];
+};
+
 const sends = (taken: readonly Taken[]) =>
-  taken.flatMap(({ effect, event }) =>
-    effect.kind === "send" ? [{ request: effect.request, event }] : [],
-  );
+  taken.flatMap(({ effect, event }) => {
+    const exchanges = exchangesOf(event);
+    if (effect.kind === "send") {
+      return [{ request: effect.request, exchange: exchanges[0] }];
+    }
+    return effect.kind === "wave"
+      ? effect.requests.map((request, index) => ({ request, exchange: exchanges[index] }))
+      : [];
+  });
 
-const replyOf = ({ answer }: Event) =>
-  answer.kind === "exchange" && answer.exchange.kind === "reply"
-    ? answer.exchange.reply
-    : undefined;
+const replyOf = (exchange: Exchange | undefined) =>
+  exchange?.kind === "reply" ? exchange.reply : undefined;
 
-const isClip = (effect: Effect | null) =>
-  effect?.kind === "send" && requestKind(effect.request) === "clip";
+const isWave = (effect: Effect | null) => effect?.kind === "wave";
+
+const smoothAnswer = (effect: Effect, coupons: readonly unknown[]): Answer => {
+  const reply = (request: Request): Exchange => ({
+    kind: "reply",
+    reply:
+      requestKind(request) === "context"
+        ? contextReply
+        : requestKind(request) === "clip"
+          ? clipReply("success")
+          : listReply(requestKind(request) === "list" ? coupons : [], false, 0),
+  });
+  switch (effect.kind) {
+    case "open":
+      return { kind: "opened", tabId: TAB };
+    case "poll":
+      return tab(`${KROGER}/savings/cl/coupons/#${MARK}`, true);
+    case "access":
+      return { kind: "access", granted: true };
+    case "send":
+      return { kind: "exchange", exchange: reply(effect.request) };
+    case "wave":
+      return { kind: "wave", exchanges: effect.requests.map(reply) };
+    case "keep":
+    case "close":
+    case "arm":
+    case "record":
+    case "progress":
+    case "decide":
+    case "settle":
+    case "clear":
+      return done;
+  }
+};
+
+const smoothRun = (coupons: readonly unknown[]) => {
+  let step = start(MARK, WINDOW);
+  const effects: Effect[] = [];
+  while (step.effect !== null) {
+    effects.push(step.effect);
+    step = next(step.state, {
+      answer: smoothAnswer(step.effect, coupons),
+      stop: false,
+      online: true,
+      now: 1_700_000_000_000,
+      listed: false,
+    });
+  }
+  return effects;
+};
 
 const haltOutcomes = {
   signedOut: "needsSignIn",
@@ -292,7 +354,24 @@ const sendEnding = (request: Request, answer: Answer, stop: boolean, sofar: Sofa
   if (kind === "context") {
     return contextEnding(reply, stopped);
   }
-  return kind === "list" ? listEnding(reply, stopped, sofar) : clipEnding(reply, sofar);
+  return listEnding(reply, stopped, sofar);
+};
+
+const waveEnding = (answer: Answer, sofar: Sofar): Ending => {
+  if (answer.kind !== "wave") {
+    return "interrupted";
+  }
+  const halts: Ending[] = [];
+  const failures: Ending[] = [];
+  for (const exchange of answer.exchanges) {
+    if (exchange.kind === "failed") {
+      failures.push(failedOutcomes[exchange.cause]);
+    } else {
+      const ending = exchange.kind === "reply" ? clipEnding(exchange.reply, sofar) : "needsSignIn";
+      halts.push(...(ending === "continue" ? [] : [ending]));
+    }
+  }
+  return halts.includes("blocked") ? "blocked" : (halts[0] ?? failures[0] ?? "continue");
 };
 
 const pollEnding = ({ answer, online, stop, now }: Event, { openedAt }: Sofar): Ending => {
@@ -330,8 +409,6 @@ const stepEnding = (effect: Effect, event: Event, sofar: Sofar): Ending => {
     case "record":
     case "progress":
       return unlessRejected(event);
-    case "pause":
-      return event.stop ? "stopped" : "continue";
     case "open":
       sofar.openedAt = event.now;
       return answer.kind === "opened" ? unlessRejected(event) : "interrupted";
@@ -343,6 +420,8 @@ const stepEnding = (effect: Effect, event: Event, sofar: Sofar): Ending => {
       return answer.kind === "access" && answer.granted ? "needsSignIn" : "interrupted";
     case "send":
       return sendEnding(effect.request, answer, event.stop, sofar);
+    case "wave":
+      return waveEnding(answer, sofar);
     case "decide":
     case "close":
     case "settle":
@@ -373,8 +452,8 @@ interface Figures {
 
 const krogerFigures = (taken: readonly Taken[]) =>
   sends(working(taken)).reduce<Figures>(
-    (figures, { request, event }) => {
-      const reply = replyOf(event);
+    (figures, { request, exchange }) => {
+      const reply = replyOf(exchange);
       return reply === undefined
         ? figures
         : {
@@ -396,12 +475,16 @@ const refusedPage = (effect: Effect, event: Event) =>
   !event.answer.url.includes("connect-auth") &&
   !event.answer.url.endsWith(MARK);
 
+const refusingReply = (event: Event) =>
+  exchangesOf(event)
+    .map(replyOf)
+    .find((reply) => reply !== undefined && isRefusal(reply));
+
 const refusalBy = (effect: Effect, event: Event) => {
   if (refusedPage(effect, event)) {
     return "page";
   }
-  const reply = replyOf(event);
-  return reply !== undefined && isRefusal(reply) ? "reply" : null;
+  return refusingReply(event) === undefined ? null : "reply";
 };
 
 describe("next", () => {
@@ -462,8 +545,8 @@ describe("next", () => {
     runs((taken) => {
       for (const { event, after } of taken) {
         if (event.stop) {
-          expect(isClip(after.effect)).toBe(false);
-          expect(["open", "pause"]).not.toContain(after.effect?.kind);
+          expect(isWave(after.effect)).toBe(false);
+          expect(after.effect?.kind).not.toBe("open");
         }
       }
       if (resultOf(taken).outcome === "stopped") {
@@ -475,37 +558,36 @@ describe("next", () => {
   it("shows a refusal even when Stop was pressed, and locks Try again only when Kroger refused", () => {
     runs((taken) => {
       let refusedBy: "reply" | "page" | null = null;
+      let refusal: Reply | undefined;
       for (const { effect, event, after } of working(taken)) {
         const by = refusalBy(effect, event);
         if (by !== null) {
           expect(after.effect).toMatchObject({ kind: "decide", result: { outcome: "blocked" } });
           refusedBy = by;
+          refusal = refusingReply(event);
         }
       }
       const { outcome, retryAt, endedAt } = resultOf(taken);
-      expect(retryAt === null).toBe(outcome !== "blocked" || refusedBy !== "reply");
-      expect(retryAt ?? endedAt).toBeGreaterThanOrEqual(endedAt);
-      expect(retryAt ?? endedAt).toBeLessThanOrEqual(endedAt + 24 * 60 * 60 * 1000);
+      const wait = refusal?.retryAfter == null ? 30 * 60 * 1000 : Number(refusal.retryAfter) * 1000;
+      expect(retryAt).toBe(outcome === "blocked" && refusedBy === "reply" ? endedAt + wait : null);
     }, 4);
   });
 
-  it("asks Kroger once for the store, once per page, once per eligible coupon in Kroger's order after a pause, and once for totals", () => {
+  it("asks Kroger once for the store, once per page, once per eligible coupon in Kroger's order in waves of up to 12 with no pause, and once for totals", () => {
     runs((taken) => {
       for (const { effect } of taken) {
-        expect(pauseOf(effect)).toBe(
-          effect.kind === "poll" ? POLL_PAUSE_MS : effect.kind === "pause" ? CLIP_PAUSE_MS : 0,
-        );
+        expect(pauseOf(effect)).toBe(effect.kind === "poll" ? POLL_PAUSE_MS : 0);
       }
-      taken.forEach(({ effect }, index) => {
-        if (isClip(effect)) {
-          expect(taken[index - 1]?.effect.kind).toBe("pause");
-        }
-      });
+      const waves = taken.flatMap(({ effect }) =>
+        effect.kind === "wave" ? [effect.requests.length] : [],
+      );
+      expect(waves.slice(0, -1).every((size) => size === 12)).toBe(true);
+      expect(waves.every((size) => size > 0 && size <= 12)).toBe(true);
       const sent = sends(taken);
       const kinds = sent.map(({ request }) => requestKind(request));
       expect(kinds.join(" ")).toMatch(/^(context( list)*( clip)*( totals)?)?$/);
-      const coupons = sent.flatMap(({ request, event }) => {
-        const reply = replyOf(event);
+      const coupons = sent.flatMap(({ request, exchange }) => {
+        const reply = replyOf(exchange);
         const read =
           reply !== undefined && request.path.includes("page.size=72")
             ? readList(reply)
@@ -526,8 +608,8 @@ describe("next", () => {
           ? [Number(new URL(request.path, KROGER).searchParams.get("page.offset"))]
           : [],
       );
-      const pageSizes = sent.flatMap(({ request, event }) => {
-        const reply = replyOf(event);
+      const pageSizes = sent.flatMap(({ request, exchange }) => {
+        const reply = replyOf(exchange);
         const read =
           reply !== undefined && requestKind(request) === "list" ? readList(reply) : undefined;
         return read?.kind === "page" ? [read.coupons.length] : [];
@@ -550,17 +632,43 @@ describe("next", () => {
     });
   });
 
-  it("writes progress before the first clip and after every clip", () => {
+  it("sends every eligible coupon in waves of exactly 12, with whatever is left over last", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 40 }), (count) => {
+        const coupons = Array.from({ length: count }, (_, index) => ({
+          id: String(500 + index),
+          addedToCard: false,
+          canBeAddedToCard: true,
+          specialSavings: [],
+          savings: 1,
+        }));
+        const waves = smoothRun(coupons).flatMap((effect) =>
+          effect.kind === "wave" ? [effect.requests.length] : [],
+        );
+        const full = Math.floor(count / 12);
+        const rest = count % 12;
+        expect(waves).toEqual([
+          ...Array.from({ length: full }, () => 12),
+          ...(rest === 0 ? [] : [rest]),
+        ]);
+      }),
+    );
+  });
+
+  it("writes progress before the first wave and once after every wave", () => {
     runs((taken) => {
       const writes = taken.flatMap(({ effect }) =>
         effect.kind === "progress" ? [effect.progress] : [],
       );
+      const waves = taken.flatMap(({ effect }) =>
+        effect.kind === "wave" ? [effect.requests.length] : [],
+      );
       writes.forEach((progress, index) => {
-        expect(progress.done).toBe(index);
+        expect(progress.done).toBe(waves.slice(0, index).reduce((sum, size) => sum + size, 0));
         expect(progress.total).toBe(writes[0]?.total);
       });
       for (const { effect, after } of taken) {
-        if (isClip(effect)) {
+        if (isWave(effect)) {
           expect(["progress", "decide"]).toContain(after.effect?.kind);
         }
       }

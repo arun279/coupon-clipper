@@ -268,19 +268,21 @@ export const createReplay = () => {
     return tab.loc === "none" || tab.frozen || tab.loc !== "coupons" || state.online !== true;
   };
 
-  const exchange = async (reply: Reply | "signedOut" | null) => {
-    if (reply === null) {
-      release(one("d", "scripting.executeScript"), failure("executeScript"));
-      await settle("d");
-      await step("d", "tabs.get");
-      return;
-    }
+  const answerCall = (call: Call, reply: Reply | "signedOut" | null) => {
     kroger.signedIn = reply !== "signedOut";
-    if (reply !== "signedOut") {
+    if (reply !== null && reply !== "signedOut") {
       planned.reply = reply;
     }
-    await step("d", "scripting.executeScript");
+    release(call, reply === null ? failure("executeScript") : undefined);
     kroger.signedIn = true;
+  };
+
+  const exchange = async (reply: Reply | "signedOut" | null) => {
+    answerCall(one("d", "scripting.executeScript"), reply);
+    await settle("d");
+    if (reply === null) {
+      await step("d", "tabs.get");
+    }
   };
 
   const read = (pre: State) =>
@@ -290,11 +292,21 @@ export const createReplay = () => {
         : (halted(pre) ?? goodReply(pre, requestOf(one("d", "scripting.executeScript")))),
     );
 
-  const clip = (pre: State) => {
+  const clip = async (pre: State) => {
     const tab = modelTab(pre, runTab(pre));
-    const flight = text(pre.flight);
-    const landed = !["none", "sent"].includes(flight) && !tab.frozen && tab.loc !== "none";
-    return exchange(landed ? flightReply(flight) : null);
+    const clipped = count(at(pre, "flight", "clipped"));
+    const halt = flightReply(text(at(pre, "flight", "halt")));
+    const calls = waiting("d", "scripting.executeScript");
+    const landed =
+      tab.frozen || tab.loc === "none" ? 0 : calls.length - count(at(pre, "flight", "out"));
+    calls.forEach((call, index) => {
+      answerCall(call, index >= landed ? null : index < clipped ? clipReply("success") : halt);
+    });
+    await settle("d");
+    for (const call of waiting("d", "tabs.get")) {
+      release(call);
+    }
+    await settle("d");
   };
 
   const spent = (pre: State, post: State) => count(post.faults) > count(pre.faults);

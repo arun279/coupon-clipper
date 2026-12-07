@@ -9,7 +9,8 @@ Bugs == {"none", "NonAtomicClaim", "RecordBeforeAlarm", "NoWatchdog", "NoLiveWat
          "FixedMark", "TrustStaleId", "SweepActive", "KeepSweepMark", "NoResweep",
          "CloseFailForgotten", "ClearBeforeClose", "AlarmClearedFirst", "NoDeadline",
          "NoStopCheck", "RetryAfterStop", "NoRequestTimeout", "NoFinally", "BounceLoop",
-         "AlarmNeverCleared", "NoRefusedSignIn", "AutoResume", "OneQuietFiring"}
+         "AlarmNeverCleared", "NoRefusedSignIn", "AutoResume", "OneQuietFiring",
+         "IgnoreHalt"}
 
 ASSUME /\ Coupons \in 1..3 /\ MaxKills \in Nat /\ MaxFaults \in Nat
        /\ MaxPresses \in 1..2 /\ NTabs \in 2..4 /\ Bug \in Bugs
@@ -23,6 +24,8 @@ Outcomes == {"done", "nothingToClip", "cardFull", "stopped", "needsSignIn", "blo
 Retryable == Outcomes \ {"done", "nothingToClip", "stopped", "outdated"}
 KrogerStates == {"ok", "refusing", "failing", "full", "changed", "noStore"}
 Replies == {"clipped", "signedOut", "blocked", "failing", "full", "changed"}
+Wave == 2
+NoFlight == [out |-> 0, clipped |-> 0, halt |-> "none"]
 Waiting == {"hello", "clip", "stop"}
 LivePhases == {"arm", "record", "open", "keep", "poll", "access", "context", "list",
                "progress", "clip", "totals", "decide", "close", "settle", "clear"}
@@ -60,7 +63,8 @@ TypeOK ==
     /\ \A t \in Tabs : /\ tab[t].loc \in Locs /\ tab[t].mark \in Marks
                        /\ tab[t].owner \in {"none", "ext", "user"}
                        /\ tab[t].active \in BOOLEAN /\ tab[t].frozen \in BOOLEAN
-    /\ flight \in {"none", "sent"} \cup Replies /\ ftab \in Tabs \cup {0}
+    /\ flight \in [out : 0..Wave, clipped : 0..Wave, halt : {"none"} \cup (Replies \ {"clipped"})]
+    /\ ftab \in Tabs \cup {0}
     /\ srun.on \in BOOLEAN /\ srun.tab \in Tabs \cup {0} /\ srun.out \in Outcomes \cup {"none"}
     /\ last \in Outcomes \cup {"none"} /\ sweep \subseteq {"pend", "swp"} /\ alarm \in BOOLEAN
     /\ w.rp \in {"none", "get", "arm", "dsettle", "dquery", "dremove", "ready"}
@@ -74,7 +78,7 @@ TypeOK ==
 Init ==
     /\ browser = "open" /\ ext = "on" /\ online = TRUE /\ kroger = "ok"
     /\ session \in {"in", "lapsed", "out"} /\ left = Coupons /\ idsReset = FALSE
-    /\ tab = [t \in Tabs |-> NoTab] /\ flight = "none" /\ ftab = 0
+    /\ tab = [t \in Tabs |-> NoTab] /\ flight = NoFlight /\ ftab = 0
     /\ srun = NoRun /\ last = "none" /\ sweep = {} /\ alarm = FALSE
     /\ w = NoWorker /\ d = NoDriver
     /\ pop = "closed" /\ msg = NoMsg /\ tick = FALSE /\ start = "install" /\ others = 0
@@ -118,7 +122,7 @@ ReadResult(t) == IF Transport(t) # "none" THEN Transport(t) ELSE Halt
 Hung(t) == Bug = "NoRequestTimeout" /\ t # 0 /\ tab[t].loc # "none" /\ tab[t].frozen
 Stale == \/ d.phase \in {"crashed", "dead"}
          \/ d.phase \in {"context", "list", "totals"} /\ Hung(d.tab)
-         \/ d.phase = "clip" /\ Hung(d.tab) /\ flight \notin Replies
+         \/ d.phase = "clip" /\ Hung(d.tab) /\ flight.out > 0
 
 QuietFirings == IF Bug = "OneQuietFiring" THEN 1 ELSE 2
 Rescues == Live /\ quiet >= QuietFirings /\ Bug # "NoLiveWatchdog"
@@ -192,7 +196,7 @@ DeadRemove(f) ==
     /\ \/ /\ LET shut == Shut(tab, w.snap) IN
                 tab' = IF Bug = "NoResweep" THEN Remark(shut, "pend", "old") ELSE shut
           /\ sweep' = IF Bug = "NoResweep" THEN sweep \ {"pend"} ELSE sweep
-          /\ flight' = IF ftab \in w.snap THEN "none" ELSE flight
+          /\ flight' = IF ftab \in w.snap THEN NoFlight ELSE flight
           /\ ftab' = IF ftab \in w.snap THEN 0 ELSE ftab
           /\ h' = [h EXCEPT !.closedUser = @ \/ HitsUser(w.snap)]
           /\ UNCHANGED faults
@@ -248,7 +252,7 @@ BRemove ==
                      /\ w' = [w EXCEPT !.ap = "none", !.snap = {}]
                 ELSE /\ tab' = Remark(shut, "swp", "old") /\ sweep' = sweep \ {"swp"}
                      /\ w' = [w EXCEPT !.ap = "forget", !.snap = {}]
-          /\ flight' = IF ftab \in w.snap THEN "none" ELSE flight
+          /\ flight' = IF ftab \in w.snap THEN NoFlight ELSE flight
           /\ ftab' = IF ftab \in w.snap THEN 0 ELSE ftab
           /\ h' = [h EXCEPT !.closedUser = @ \/ HitsUser(w.snap)]
           /\ UNCHANGED faults
@@ -453,7 +457,8 @@ DProgress ==
     /\ IF d.stop /\ Bug # "NoStopCheck"
        THEN Decide("stopped", d) /\ UNCHANGED <<flight, ftab, h>>
        ELSE IF d.todo > 0
-       THEN /\ flight' = "sent" /\ ftab' = d.tab
+       THEN /\ flight' = [NoFlight EXCEPT !.out = IF d.todo < Wave THEN d.todo ELSE Wave]
+            /\ ftab' = d.tab
             /\ Go("clip", d)
             /\ h' = [h EXCEPT !.afterStop = @ \/ d.stop]
        ELSE Go("totals", d) /\ UNCHANGED <<flight, ftab, h>>
@@ -464,21 +469,24 @@ DClip ==
     /\ Drive("clip")
     /\ LET t == d.tab
            gone == tab[t].loc = "none"
-           landed == flight \in Replies /\ ~tab[t].frozen
-           failed == ~gone /\ ~landed /\ ~Hung(t) /\ Transport(t) # "none"
+           delivered == ~tab[t].frozen
+           complete == flight.out = 0 /\ delivered
+           failed == ~gone /\ ~complete /\ ~Hung(t) /\ Transport(t) # "none"
            retry == Bug = "RetryAfterStop" /\ failed
+           halt == IF delivered THEN flight.halt ELSE "none"
+           counted == IF delivered THEN flight.clipped ELSE 0
        IN
-       /\ gone \/ landed \/ failed
-       /\ h' = [h EXCEPT !.refused = @ \/ (landed /\ ~gone /\ flight = "blocked"),
+       /\ gone \/ complete \/ failed
+       /\ h' = [h EXCEPT !.refused = @ \/ (~gone /\ halt = "blocked"),
                          !.afterStop = @ \/ (retry /\ d.stop)]
-       /\ flight' = IF retry THEN "sent" ELSE "none"
+       /\ flight' = IF retry THEN flight ELSE NoFlight
        /\ ftab' = IF retry THEN t ELSE 0
        /\ UNCHANGED tab
        /\ IF Bug = "StopFirst" /\ d.stop THEN Decide("stopped", d)
           ELSE IF gone THEN Decide("tabClosed", d)
-          ELSE IF landed /\ flight = "clipped"
-               THEN d' = [d EXCEPT !.phase = "progress", !.todo = @ - 1] /\ UNCHANGED srun
-          ELSE IF landed THEN Decide(ReplyOutcome[flight], d)
+          ELSE IF halt # "none" /\ Bug # "IgnoreHalt" THEN Decide(ReplyOutcome[halt], d)
+          ELSE IF complete
+               THEN d' = [d EXCEPT !.phase = "progress", !.todo = @ - counted] /\ UNCHANGED srun
           ELSE IF retry THEN Go("clip", d)
           ELSE Decide(Transport(t), d)
     /\ UNCHANGED <<worldV, last, sweep, alarm, w, evtV, kills, faults>>
@@ -486,9 +494,10 @@ DClip ==
 
 DBounce ==
     /\ Bug = "BounceLoop" /\ Drive("clip")
-    /\ flight = "signedOut" /\ tab[d.tab].loc = "coupons" /\ ~tab[d.tab].frozen
+    /\ flight.out = 0 /\ flight.halt = "signedOut"
+    /\ tab[d.tab].loc = "coupons" /\ ~tab[d.tab].frozen
     /\ tab' = [tab EXCEPT ![d.tab].loc = "signin"]
-    /\ flight' = "none" /\ ftab' = 0
+    /\ flight' = NoFlight /\ ftab' = 0
     /\ d' = [d EXCEPT !.phase = "poll", !.nav = @ + 1]
     /\ UNCHANGED <<worldV, stoV, w, evtV, kills, faults, h>>
     /\ quiet' = 0
@@ -533,7 +542,7 @@ DClose ==
     /\ Drive("close")
     /\ LET t == d.tab IN
        \/ /\ UNCHANGED faults
-          /\ flight' = IF ftab = t THEN "none" ELSE flight
+          /\ flight' = IF ftab = t THEN NoFlight ELSE flight
           /\ ftab' = IF ftab = t THEN 0 ELSE ftab
           /\ AfterClose(Shut(tab, {t}), FALSE, HitsUser({t}))
        \/ /\ tab[t].loc # "none" /\ Spend
@@ -648,7 +657,7 @@ Thaw(t) ==
 UserClosesTab(t) ==
     /\ tab[t].loc # "none" /\ browser = "open" /\ Spend
     /\ tab' = [tab EXCEPT ![t] = NoTab]
-    /\ flight' = IF ftab = t THEN "none" ELSE flight
+    /\ flight' = IF ftab = t THEN NoFlight ELSE flight
     /\ ftab' = IF ftab = t THEN 0 ELSE ftab
     /\ UNCHANGED <<worldV, stoV, w, d, evtV, kills, h>>
     /\ Calm
@@ -707,7 +716,7 @@ ConnectLands(t) ==
     /\ Calm
 
 Land ==
-    /\ flight = "sent" /\ ftab # 0 /\ browser = "open" /\ online
+    /\ flight.out > 0 /\ ftab # 0 /\ browser = "open" /\ online
     /\ tab[ftab].loc = "coupons" /\ ~tab[ftab].frozen
     /\ LET r == IF kroger = "refusing" THEN "blocked"
                 ELSE IF session # "in" THEN "signedOut"
@@ -715,7 +724,10 @@ Land ==
                 ELSE IF kroger = "changed" THEN "changed"
                 ELSE IF kroger = "full" THEN "full"
                 ELSE "clipped"
-       IN /\ flight' = r
+       IN /\ flight' = [out |-> flight.out - 1,
+                        clipped |-> flight.clipped + (IF r = "clipped" THEN 1 ELSE 0),
+                        halt |-> IF r = "blocked" \/ (flight.halt = "none" /\ r # "clipped")
+                                 THEN r ELSE flight.halt]
           /\ left' = IF r = "clipped" /\ left > 0 THEN left - 1 ELSE left
     /\ UNCHANGED <<browser, ext, online, kroger, session, idsReset, tab, ftab, stoV, w, d, evtV, kills, faults, h>>
     /\ Calm
@@ -777,7 +789,7 @@ BrowserClose ==
     /\ browser' = "closed" /\ MemLost /\ pop' = "closed" /\ idsReset' = TRUE
     /\ \E keep \in SUBSET {t \in Tabs : tab[t].loc \notin {"none", "connect"}} :
          tab' = [t \in Tabs |-> IF t \in keep THEN [tab[t] EXCEPT !.frozen = FALSE] ELSE NoTab]
-    /\ flight' = "none" /\ ftab' = 0
+    /\ flight' = NoFlight /\ ftab' = 0
     /\ UNCHANGED <<ext, online, kroger, session, left, stoV, start, others, kills, h>>
     /\ Calm
 
@@ -935,6 +947,9 @@ Fired(a) ==
       [] OTHER -> FALSE
 
 NotYetSeen == last # Target
+
+NoPartialWave ==
+    ~(d.phase = "decide" /\ left = Coupons - 1 /\ d.out \in {ReplyOutcome[r] : r \in DOMAIN ReplyOutcome})
 
 NeverFires == [][~Fired(Target)]_vars
 

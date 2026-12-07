@@ -32,7 +32,14 @@ const outcomes = [
   ...["outdated", "noContext", "tabClosed", "interrupted"],
 ];
 
-const witnessConfig = (target: string, isAction: boolean) => {
+interface Witness {
+  file: string;
+  target: string;
+  check: string;
+  coupons: number;
+}
+
+const witnessConfig = ({ target, check, coupons }: Witness) => {
   const popup = popupActions.includes(target);
   const off = popup
     ? ["UserTabs", "Freeze", "TabAway", "Kroger", "Session", "Lifecycle"]
@@ -40,7 +47,7 @@ const witnessConfig = (target: string, isAction: boolean) => {
   return [
     "SPECIFICATION Spec",
     "CONSTANTS",
-    "    Coupons = 1",
+    `    Coupons = ${String(coupons)}`,
     "    MaxKills = 1",
     "    MaxFaults = 1",
     `    MaxPresses = ${popup ? "2" : "1"}`,
@@ -48,7 +55,7 @@ const witnessConfig = (target: string, isAction: boolean) => {
     '    Bug = "none"',
     `    Target = "${target}"`,
     `    Off = {${off.map((name) => `"${name}"`).join(", ")}}`,
-    isAction ? "PROPERTIES\n    NeverFires" : "INVARIANTS\n    NotYetSeen",
+    check,
     "",
   ].join("\n");
 };
@@ -109,19 +116,32 @@ const fromModule = (path: string) => {
   );
 };
 
+const witnessList: Witness[] = [
+  ...actions.map((target) => ({
+    file: `A_${target}`,
+    target,
+    check: "PROPERTIES\n    NeverFires",
+    coupons: 1,
+  })),
+  ...outcomes.map((target) => ({
+    file: `O_${target}`,
+    target,
+    check: "INVARIANTS\n    NotYetSeen",
+    coupons: 1,
+  })),
+  { file: "W_PartialWave", target: "none", check: "INVARIANTS\n    NoPartialWave", coupons: 2 },
+];
+
 const witnesses = (dir: string) =>
-  [
-    ...actions.map((name) => ({ name, file: `A_${name}`, isAction: true })),
-    ...outcomes.map((name) => ({ name, file: `O_${name}`, isAction: false })),
-  ].map(({ name, file, isAction }) => {
-    const config = join(dir, `${file}.cfg`);
-    const dump = join(dir, `${file}.json`);
-    writeFileSync(config, witnessConfig(name, isAction));
+  witnessList.map((witness) => {
+    const config = join(dir, `${witness.file}.cfg`);
+    const dump = join(dir, `${witness.file}.json`);
+    writeFileSync(config, witnessConfig(witness));
     const out = tlc(config, ["-dumpTrace", "json", dump], "1");
     if (!out.includes("is violated")) {
-      throw new Error(`no trace reaches ${file}`);
+      throw new Error(`no trace reaches ${witness.file}`);
     }
-    return [file, fromDump(dump)] as const;
+    return [witness.file, fromDump(dump)] as const;
   });
 
 const randoms = (dir: string) => {

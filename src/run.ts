@@ -19,7 +19,7 @@ import type { Outcome, Progress, Result } from "./state.ts";
 import type { Exchange, FailureCause } from "./transport.ts";
 
 export const POLL_PAUSE_MS = 1000;
-export const CLIP_PAUSE_MS = 300;
+const WAVE_SIZE = 12;
 export const SIGNIN_DEADLINE_MS = 30_000;
 const FAILED_CLIPS_LIMIT = 3;
 const NO_TAB = -1;
@@ -31,8 +31,8 @@ export type Effect =
   | { kind: "keep"; tabId: number }
   | { kind: "poll"; tabId: number; pause: number }
   | { kind: "access" }
-  | { kind: "pause"; ms: number }
   | { kind: "send"; tabId: number; request: Request }
+  | { kind: "wave"; tabId: number; requests: readonly Request[] }
   | { kind: "progress"; progress: Progress }
   | { kind: "decide"; result: Result }
   | { kind: "close"; tabId: number }
@@ -46,7 +46,8 @@ export type Answer =
   | { kind: "opened"; tabId: number }
   | { kind: "tab"; url: string | undefined; complete: boolean }
   | { kind: "access"; granted: boolean }
-  | { kind: "exchange"; exchange: Exchange };
+  | { kind: "exchange"; exchange: Exchange }
+  | { kind: "wave"; exchanges: readonly Exchange[] };
 
 export interface Event {
   answer: Answer;
@@ -66,7 +67,6 @@ type WorkPhase =
   | "context"
   | "list"
   | "progress"
-  | "pause"
   | "clip"
   | "totals";
 
@@ -258,22 +258,14 @@ const afterContext = (state: Working, event: Event) =>
     return untilStop(ready, event, () => sendFrom(ready, "list", listRequest(read.headers, 0)));
   });
 
-const nextRequest = (state: Working) => {
-  const [id] = state.pending;
-  return id === undefined
+const nextRequest = (state: Working) =>
+  state.pending.length === 0
     ? sendFrom(state, "totals", totalsRequest(state.headers))
-    : sendFrom(state, "clip", clipRequest(state.headers, id));
-};
-
-const clipNext = (state: Working, event: Event) =>
-  untilStop(state, event, () =>
-    state.pending.length === 0
-      ? nextRequest(state)
-      : go(state, "pause", { kind: "pause", ms: CLIP_PAUSE_MS }),
-  );
-
-const afterPause = (state: Working, event: Event) =>
-  untilStop(state, event, () => nextRequest(state));
+    : go(state, "clip", {
+        kind: "wave",
+        tabId: state.tabId,
+        requests: state.pending.slice(0, WAVE_SIZE).map((id) => clipRequest(state.headers, id)),
+      });
 
 const listed = (state: Working, event: Event, found: readonly Coupon[], cardTotal: number) => {
   const { eligible, boostSkipped } = selectCoupons(found);
@@ -305,40 +297,94 @@ const afterList = (state: Working, event: Event) =>
 const afterProgress = (state: Working, event: Event) =>
   event.answer.kind === "rejected"
     ? decide(state, "interrupted", event.now)
-    : clipNext(state, event);
+    : untilStop(state, event, () => nextRequest(state));
 
-const counted = (state: Working, kind: "clipped" | "alreadyClipped" | "refused", now: number) => {
+interface Ended {
+  outcome: Outcome;
+  retryAfter: string | null;
+}
+
+interface Tally {
+  progress: Progress;
+  failedInRow: number;
+  halted: Ended | null;
+  failed: Outcome | null;
+}
+
+const haltedBy = (tally: Tally, outcome: Outcome, retryAfter: string | null = null): Tally =>
+  tally.halted === null || (outcome === "blocked" && tally.halted.outcome !== "blocked")
+    ? { ...tally, halted: { outcome, retryAfter } }
+    : tally;
+
+const counted = (tally: Tally, kind: "clipped" | "alreadyClipped" | "refused"): Tally => {
   const clipped = kind === "clipped";
-  const failedInRow = kind === "refused" ? state.failedInRow + 1 : 0;
-  const progress: Progress = {
-    ...state.progress,
-    done: state.progress.done + 1,
-    clipped: state.progress.clipped + (clipped ? 1 : 0),
-    cardTotal: clipped ? null : state.progress.cardTotal,
+  const failedInRow = kind === "refused" ? tally.failedInRow + 1 : 0;
+  const next = {
+    ...tally,
+    failedInRow,
+    progress: {
+      ...tally.progress,
+      done: tally.progress.done + 1,
+      clipped: tally.progress.clipped + (clipped ? 1 : 0),
+      cardTotal: clipped ? null : tally.progress.cardTotal,
+    },
   };
-  const next = { ...state, progress, failedInRow, pending: state.pending.slice(1) };
-  return failedInRow >= FAILED_CLIPS_LIMIT
-    ? decide(next, "failing", now)
-    : go(next, "progress", { kind: "progress", progress });
+  return failedInRow >= FAILED_CLIPS_LIMIT ? haltedBy(next, "failing") : next;
 };
 
-const afterClip = (state: Working, event: Event) =>
-  withReply(state, event, (reply) => {
-    const read = classifyClip(reply);
-    switch (read.kind) {
-      case "cardFull":
-        return decide(state, "cardFull", event.now);
-      case "clipped":
-      case "alreadyClipped":
-      case "refused":
-        return counted(state, read.kind, event.now);
-      case "signedOut":
-      case "blocked":
-      case "failing":
-      case "unexpected":
-        return halt(state, read, event.now);
-    }
+const tallied = (tally: Tally, exchange: Exchange): Tally => {
+  if (exchange.kind === "signedOut") {
+    return haltedBy(tally, "needsSignIn");
+  }
+  if (exchange.kind === "failed") {
+    return { ...tally, failed: tally.failed ?? exchangeFailures[exchange.cause] };
+  }
+  const read = classifyClip(exchange.reply);
+  switch (read.kind) {
+    case "clipped":
+    case "alreadyClipped":
+    case "refused":
+      return counted(tally, read.kind);
+    case "cardFull":
+      return haltedBy(tally, "cardFull");
+    case "blocked":
+      return haltedBy(tally, "blocked", read.retryAfter);
+    case "signedOut":
+    case "failing":
+    case "unexpected":
+      return haltedBy(tally, haltOutcomes[read.kind]);
+  }
+};
+
+const afterWave = (state: Working, event: Event) => {
+  const { answer, now } = event;
+  if (answer.kind !== "wave") {
+    return decide(state, "interrupted", now);
+  }
+  const { progress, failedInRow, halted, failed } = answer.exchanges.reduce(tallied, {
+    progress: state.progress,
+    failedInRow: state.failedInRow,
+    halted: null,
+    failed: null,
   });
+  const next = {
+    ...state,
+    progress,
+    failedInRow,
+    pending: state.pending.slice(answer.exchanges.length),
+  };
+  if (halted !== null) {
+    return decide(
+      next,
+      halted.outcome,
+      now,
+      halted.outcome === "blocked" ? retryAt(halted.retryAfter, now) : null,
+    );
+  }
+  return failed === null
+    ? go(next, "progress", { kind: "progress", progress })
+    : decide(next, failed, now);
+};
 
 const afterTotals = (state: Working, event: Event) => {
   const { answer, now } = event;
@@ -394,10 +440,8 @@ export const next = (state: RunState, event: Event): Step => {
       return afterList(state, event);
     case "progress":
       return afterProgress(state, event);
-    case "pause":
-      return afterPause(state, event);
     case "clip":
-      return afterClip(state, event);
+      return afterWave(state, event);
     case "totals":
       return afterTotals(state, event);
     case "decide":

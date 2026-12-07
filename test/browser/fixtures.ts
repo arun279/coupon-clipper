@@ -2,8 +2,16 @@ import { test as base, expect } from "@playwright/test";
 import { type Harness, launch } from "./harness.ts";
 import { createKroger, type Kroger, type KrogerSetup } from "./kroger.ts";
 
+export const usual: KrogerSetup = {
+  coupons: 5,
+  onCard: 0,
+  clipMs: 530,
+  listMs: 0,
+  signedIn: true,
+};
+
 export const test = base.extend<{ setup: KrogerSetup; kroger: Kroger; extension: Harness }>({
-  setup: [{ coupons: 5, onCard: 0, clipMs: 530, listMs: 0, signedIn: true }, { option: true }],
+  setup: [usual, { option: true }],
   kroger: async ({ setup }, use) => {
     await use(createKroger(setup));
   },

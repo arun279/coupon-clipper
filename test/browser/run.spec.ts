@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures.ts";
+import { expect, test, usual } from "./fixtures.ts";
 import type { Harness } from "./harness.ts";
 import type { Kroger } from "./kroger.ts";
 
@@ -27,6 +27,12 @@ const clipAll = async (popup: Page) => {
   await popup.locator("[data-action=start]").click();
 };
 
+const startTimed = async (extension: Harness) => {
+  const popup = await extension.popup();
+  await clipAll(popup);
+  return { popup, pressed: performance.now() };
+};
+
 test("clips every coupon within the request budget and closes its tab @throttled", async ({
   extension,
   kroger,
@@ -46,15 +52,13 @@ test("clips every coupon within the request budget and closes its tab @throttled
 });
 
 test.describe("with everything already on the card", () => {
-  test.use({ setup: { coupons: 5, onCard: 5, clipMs: 530, listMs: 0, signedIn: true } });
+  test.use({ setup: { ...usual, onCard: 5 } });
 
   test("finds nothing new in two requests and under five seconds", async ({
     extension,
     kroger,
   }) => {
-    const popup = await extension.popup();
-    await clipAll(popup);
-    const pressed = performance.now();
+    const { popup, pressed } = await startTimed(extension);
     await expect(heading(popup)).toHaveText("Nothing new to clip");
     expect(performance.now() - pressed).toBeLessThan(5000);
     expect(apiCalls(kroger)).toEqual([PREFERENCES, "list 72"]);
@@ -63,7 +67,7 @@ test.describe("with everything already on the card", () => {
 });
 
 test.describe("signed out", () => {
-  test.use({ setup: { coupons: 5, onCard: 0, clipMs: 530, listMs: 0, signedIn: false } });
+  test.use({ setup: { ...usual, signedIn: false } });
 
   test("asks the user to sign in and clips nothing", async ({ extension, kroger }) => {
     const popup = await extension.popup();
@@ -75,20 +79,40 @@ test.describe("signed out", () => {
   });
 });
 
-test("leaves a tab the user opened from history with an old mark when a stopped run is cleaned up", async ({
-  extension,
-  kroger,
-}) => {
-  const old = await extension.context.newPage();
-  await old.goto(
-    "https://www.kroger.com/savings/cl/coupons/#cc-00000000-0000-4000-8000-000000000000",
-  );
-  const popup = await extension.popup();
-  await clipAll(popup);
-  await expect.poll(() => kroger.card.size).toBeGreaterThanOrEqual(1);
-  await extension.stopWorker();
-  await popup.close();
-  const reopened = await extension.popup();
-  await expect(heading(reopened)).toHaveText("Clipping stopped before it finished");
-  await expect.poll(() => extension.krogerTabs()).toEqual([old]);
+test.describe("with several waves to clip", () => {
+  test.use({ setup: { ...usual, coupons: 40 } });
+
+  test("leaves a tab the user opened from history with an old mark when a stopped run is cleaned up", async ({
+    extension,
+    kroger,
+  }) => {
+    const old = await extension.context.newPage();
+    await old.goto(
+      "https://www.kroger.com/savings/cl/coupons/#cc-00000000-0000-4000-8000-000000000000",
+    );
+    const popup = await extension.popup();
+    await clipAll(popup);
+    await expect.poll(() => kroger.card.size).toBeGreaterThanOrEqual(1);
+    await extension.stopWorker();
+    await popup.close();
+    const reopened = await extension.popup();
+    await expect(heading(reopened)).toHaveText("Clipping stopped before it finished");
+    await expect.poll(() => extension.krogerTabs()).toEqual([old]);
+  });
+});
+
+test.describe("with a full first run of 250 coupons", () => {
+  test.use({ setup: { ...usual, coupons: 250 } });
+
+  test("keeps at most 12 clips open and finishes well under 30 seconds", async ({
+    extension,
+    kroger,
+  }) => {
+    const { popup, pressed } = await startTimed(extension);
+    await expect(heading(popup)).toHaveText("250 coupons clipped", { timeout: 30_000 });
+    expect(performance.now() - pressed).toBeLessThan(20_000);
+    expect(kroger.clips.mostOpen).toBeLessThanOrEqual(12);
+    expect(kroger.card.size).toBe(250);
+    await quiet(extension);
+  });
 });

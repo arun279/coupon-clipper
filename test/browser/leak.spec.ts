@@ -1,11 +1,11 @@
 import type { Page } from "@playwright/test";
-import { expect, test } from "./fixtures.ts";
+import { expect, test, usual } from "./fixtures.ts";
 
 const WARM_UP_RUNS = 10;
 const MEASURED_RUNS = 20;
 const HEAP_SLACK_BYTES = 32 * 1024;
 
-test.use({ setup: { coupons: 3, onCard: 0, clipMs: 20, listMs: 0, signedIn: true } });
+test.use({ setup: { ...usual, coupons: 3, clipMs: 20 } });
 
 const pageHeap = async (page: Page) => {
   const session = await page.context().newCDPSession(page);

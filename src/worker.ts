@@ -222,11 +222,15 @@ export const createWorker = (chrome: Browser, host: Host) => {
           (granted): Answer => ({ kind: "access", granted }),
           (): Answer => ({ kind: "rejected" }),
         );
-      case "pause":
-        await host.sleep(effect.ms);
-        return { kind: "done" };
       case "send":
         return { kind: "exchange", exchange: await send(chrome, effect.tabId, effect.request) };
+      case "wave":
+        return {
+          kind: "wave",
+          exchanges: await Promise.all(
+            effect.requests.map((request) => send(chrome, effect.tabId, request)),
+          ),
+        };
       case "progress":
         return outcomeOf(
           updateRun(run, (current) => ({

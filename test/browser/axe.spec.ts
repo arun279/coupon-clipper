@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { OUTCOMES, type Result } from "../../src/state.ts";
-import { expect, test } from "./fixtures.ts";
+import { expect, test, usual } from "./fixtures.ts";
 
 const SCHEMES = ["light", "dark"] as const;
 
@@ -19,7 +19,7 @@ const accessible = async (popup: Page, view: string) => {
 const heading = (popup: Page) => popup.locator("#view h1");
 
 test.describe("live views", () => {
-  test.use({ setup: { coupons: 2, onCard: 0, clipMs: 4000, listMs: 3000, signedIn: true } });
+  test.use({ setup: { ...usual, coupons: 2, clipMs: 4000, listMs: 3000 } });
 
   test("every view shown during a run passes axe in light and dark", async ({ extension }) => {
     const popup = await extension.popup();

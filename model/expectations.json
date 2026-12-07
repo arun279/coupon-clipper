@@ -38,5 +38,6 @@
   "Broken_AlarmNeverCleared": "QuietWhenIdle",
   "Broken_NoRefusedSignIn": "RefusalIsShown",
   "Broken_AutoResume": "NoAutomaticRun",
-  "Broken_OneQuietFiring": "WatchdogOnlyForCrashes"
+  "Broken_OneQuietFiring": "WatchdogOnlyForCrashes",
+  "Broken_IgnoreHalt": "RefusalIsShown"
 }
