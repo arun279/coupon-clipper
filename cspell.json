@@ -12,6 +12,7 @@
     "unclip",
     "unclippable",
     "unclipped",
+    "unstub",
     "vitest"
   ],
   "ignorePaths": ["node_modules", "dist", "reports", "pnpm-lock.yaml", "test/fixtures/**"]
