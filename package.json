@@ -25,7 +25,8 @@
     "sast": "opengrep scan --config security-rules.yml --error .",
     "browser": "pnpm build && playwright test",
     "footprint": "scripts/footprint.sh",
-    "release-check": "pnpm check && pnpm fuzz && pnpm secrets-history && pnpm mutation && pnpm vulnerabilities && pnpm signatures && pnpm sast && pnpm browser",
+    "model": "node model/check.ts && node model/traces.ts",
+    "release-check": "pnpm check && pnpm fuzz && pnpm secrets-history && pnpm mutation && pnpm vulnerabilities && pnpm signatures && pnpm sast && pnpm model && pnpm browser",
     "package": "pnpm release-check && pnpm build && rm -f coupon-clipper.zip && cd dist && zip -qrX ../coupon-clipper.zip ."
   },
   "devDependencies": {
