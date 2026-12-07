@@ -44,7 +44,10 @@ const problems = Object.entries(files).flatMap(([path, file]: [string, unknown])
   const detected = statuses.filter((status) => DETECTED.has(status)).length;
   const counted = detected + statuses.filter((status) => MISSED.has(status)).length;
   const score = counted === 0 ? 100 : (100 * detected) / counted;
-  process.stdout.write(`${path}: ${score.toFixed(2)}% (minimum ${String(minimum)}%)\n`);
+  const timedOut = statuses.filter((status) => status === "Timeout").length;
+  process.stdout.write(
+    `${path}: ${score.toFixed(2)}% (minimum ${String(minimum)}%), ${String(timedOut)} timed out\n`,
+  );
   return score < minimum
     ? [`${path}: mutation score ${score.toFixed(2)}% is below ${String(minimum)}%`]
     : [];
