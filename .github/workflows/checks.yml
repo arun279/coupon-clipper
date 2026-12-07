@@ -87,6 +87,73 @@ jobs:
           path: reports
       - run: node scripts/check-mutation.ts reports/mutation-*/mutation.json
 
+  model-changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: diff
+        run: |
+          if [[ $EVENT == pull_request ]] && git diff --quiet "$BASE" HEAD -- model .github/actions/setup/tools.json; then
+            echo changed=false >>"$GITHUB_OUTPUT"
+          else
+            echo changed=true >>"$GITHUB_OUTPUT"
+          fi
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+
+  tlc:
+    name: tlc (${{ matrix.check }})
+    needs: model-changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        check:
+          - Design
+          - Live_EveryRunEnds
+          - Live_TabsGetClosed
+          - Live_EventuallyClipped
+          - Live_PressesAnswered
+          - Live_GoesQuiet
+          - DesignSafety
+          - DesignPopup
+          - DesignWide
+          - Broken
+          - traces
+    steps:
+      - if: needs.model-changes.outputs.changed != 'true'
+        run: echo "The model and the TLC version are unchanged, so the earlier verdicts stand."
+      - if: needs.model-changes.outputs.changed == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - if: needs.model-changes.outputs.changed == 'true'
+        uses: $/.github/actions/setup
+        with:
+          tools: tla2tools
+      - if: needs.model-changes.outputs.changed == 'true'
+        run: |
+          if [[ $CHECK == traces ]]; then
+            node model/traces.ts
+          else
+            node model/check.ts "$CHECK"
+          fi
+        env:
+          CHECK: ${{ matrix.check }}
+          TLC_WORKERS: "4"
+
   security:
     runs-on: ubuntu-24.04
     timeout-minutes: 10

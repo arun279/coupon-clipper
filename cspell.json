@@ -5,6 +5,7 @@
     "Akamai",
     "atlas",
     "BME",
+    "bremove",
     "crashable",
     "Discardable",
     "dquery",
@@ -13,6 +14,7 @@
     "Kroger",
     "kroger",
     "laf",
+    "letrec",
     "modality",
     "srun",
     "unclip",
@@ -22,5 +24,12 @@
     "valuetext",
     "vitest"
   ],
-  "ignorePaths": ["node_modules", "dist", "reports", "pnpm-lock.yaml", "test/fixtures/**"]
+  "ignorePaths": [
+    "node_modules",
+    "dist",
+    "reports",
+    "pnpm-lock.yaml",
+    "test/fixtures/**",
+    "test/traces/**"
+  ]
 }

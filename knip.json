@@ -1,7 +1,13 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["test/**/*.test.ts", "src/background.ts", "src/popup-page.ts"],
-  "project": ["src/**/*.ts", "test/**/*.ts", "*.ts"],
+  "entry": [
+    "test/**/*.test.ts",
+    "src/background.ts",
+    "src/popup-page.ts",
+    "model/check.ts",
+    "model/traces.ts"
+  ],
+  "project": ["src/**/*.ts", "test/**/*.ts", "model/**/*.ts", "*.ts"],
   "ignoreBinaries": ["actionlint", "betterleaks", "osv-scanner", "opengrep", "shfmt", "zizmor"],
   "ignoreDependencies": ["fta-cli"]
 }
