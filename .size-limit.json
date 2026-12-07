@@ -1,0 +1,65 @@
+[
+  {
+    "name": "background.js",
+    "path": "dist/background.js",
+    "limit": "19600 B",
+    "gzip": false,
+    "brotli": false
+  },
+  {
+    "name": "icons/icon-128.png",
+    "path": "dist/icons/icon-128.png",
+    "limit": "8000 B",
+    "gzip": false,
+    "brotli": false
+  },
+  {
+    "name": "icons/icon-16.png",
+    "path": "dist/icons/icon-16.png",
+    "limit": "300 B",
+    "gzip": false,
+    "brotli": false
+  },
+  {
+    "name": "icons/icon-32.png",
+    "path": "dist/icons/icon-32.png",
+    "limit": "1400 B",
+    "gzip": false,
+    "brotli": false
+  },
+  {
+    "name": "icons/icon-48.png",
+    "path": "dist/icons/icon-48.png",
+    "limit": "2100 B",
+    "gzip": false,
+    "brotli": false
+  },
+  {
+    "name": "manifest.json",
+    "path": "dist/manifest.json",
+    "limit": "1100 B",
+    "gzip": false,
+    "brotli": false
+  },
+  {
+    "name": "popup-page.js",
+    "path": "dist/popup-page.js",
+    "limit": "9300 B",
+    "gzip": false,
+    "brotli": false
+  },
+  {
+    "name": "popup.css",
+    "path": "dist/popup.css",
+    "limit": "5400 B",
+    "gzip": false,
+    "brotli": false
+  },
+  {
+    "name": "popup.html",
+    "path": "dist/popup.html",
+    "limit": "13700 B",
+    "gzip": false,
+    "brotli": false
+  }
+]

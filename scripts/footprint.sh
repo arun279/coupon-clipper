@@ -24,6 +24,12 @@ measure() {
         })
       | add'
     fta "$tree/src" --json | jq 'map({"FTA score src/\(.file_name)": (.fta_score * 10 | round / 10)}) | add'
+    if [[ -f $tree/.size-limit.json ]]; then
+      ln -s "$PWD/node_modules" "$tree/node_modules"
+      (cd "$tree" && pnpm build >/dev/null && cd dist && zip -qrX ../bundle.zip .)
+      jq -n --argjson files "$(find "$tree/dist" -type f -exec cat {} + | wc -c)" --argjson zip "$(wc -c <"$tree/bundle.zip")" \
+        '{"extension file bytes": $files, "extension zip bytes": $zip}'
+    fi
   } | jq -s add
 }
 

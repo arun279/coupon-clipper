@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>Coupon Clipper</title>
+<link rel="stylesheet" href="popup.css">
+<script type="module" src="popup-page.js"></script>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+<symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="6.5" r="3"/><circle cx="6" cy="17.5" r="3"/><path d="M8.3 8.6 20 19M8.3 15.4 20 5"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="m6.5 12.5 3.8 3.8 7.2-8.3"/></symbol>
+<symbol id="i-bars" viewBox="0 0 24 24"><path d="M9.5 8v8M14.5 8v8"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 6.5v7M12 17.3v.2"/></symbol>
+</svg>
+<main id="view"></main>
+<p class="vh" role="status" id="status"></p>
+
+<template id="state-ready">
+<header class="head"><h1 tabindex="-1">Clip all your Kroger coupons</h1></header>
+<p>Adds every coupon you can use to your Kroger card, using a Kroger tab in the background. About 4 minutes the first time, seconds after that.</p>
+<div class="cut"><span class="mark" data-kind="scissors"><svg aria-hidden="true"><use href="#i-scissors"/></svg></span></div>
+<div class="actions">
+<button type="button" class="btn primary" data-action="start">Clip all coupons</button>
+<p class="small center">Not made by or affiliated with Kroger.</p>
+</div>
+</template>
+
+<template id="state-checking">
+<header class="head"><h1 tabindex="-1">Checking your coupons</h1><button type="button" class="btn secondary stop" data-action="stop">Stop</button></header>
+<div class="cut" data-busy><progress aria-label="Checking your coupons"></progress><span class="mark" data-kind="scissors"><svg aria-hidden="true"><use href="#i-scissors"/></svg></span></div>
+<p>Finding coupons you haven't clipped yet.</p>
+<p class="small">You can click away and keep browsing. Leave the new Kroger tab open. It closes by itself.</p>
+</template>
+
+<template id="state-running">
+<header class="head"><h1 tabindex="-1">Clipping your coupons</h1><button type="button" class="btn secondary stop" data-action="stop">Stop</button></header>
+<p class="count"><span class="num" data-slot="n"></span> <span class="unit">of <span data-slot="t"></span> clipped</span></p>
+<div class="cut" data-busy><progress aria-label="Coupons clipped"></progress><span class="mark" data-kind="scissors"><svg aria-hidden="true"><use href="#i-scissors"/></svg></span></div>
+<p data-slot="eta" data-if="eta"></p>
+<p class="small">You can click away and keep browsing. Leave the new Kroger tab open. It closes by itself.</p>
+</template>
+
+<template id="state-already">
+<header class="head"><h1 tabindex="-1">Already clipping</h1><button type="button" class="btn secondary stop" data-action="stop">Stop</button></header>
+<p class="count"><span class="num" data-slot="n"></span> <span class="unit">of <span data-slot="t"></span> clipped</span></p>
+<div class="cut" data-busy><progress aria-label="Coupons clipped"></progress><span class="mark" data-kind="scissors"><svg aria-hidden="true"><use href="#i-scissors"/></svg></span></div>
+<p data-slot="eta" data-if="eta"></p>
+<p class="small">Clipping was already running, so it didn't start twice. Leave the Kroger tab open. It closes by itself.</p>
+</template>
+
+<template id="state-stopping">
+<header class="head"><h1 tabindex="-1">Stopping</h1></header>
+<p class="count" data-if="n"><span class="num" data-slot="n"></span> <span class="unit">of <span data-slot="t"></span> clipped</span></p>
+<div class="cut" data-if="n"><progress aria-label="Coupons clipped"></progress><span class="mark" data-kind="scissors"><svg aria-hidden="true"><use href="#i-scissors"/></svg></span></div>
+<p data-if="n">Finishing the coupon in progress.</p>
+<p data-unless="n">No coupons have been clipped yet.</p>
+</template>
+
+<template id="state-stopped">
+<header class="head"><h1 tabindex="-1">Stopped</h1></header>
+<p class="count" data-if="n"><span class="num" data-slot="n"></span> <span class="unit">of <span data-slot="t"></span> clipped</span></p>
+<div class="cut" data-if="n"><progress aria-label="Coupons clipped"></progress><span class="mark" data-kind="bars"><svg aria-hidden="true"><use href="#i-bars"/></svg></span></div>
+<p data-if="n">Already on your card: <span data-slot="nCoupons"></span> clipped this time. Left to clip: <span data-slot="left"></span>.</p>
+<p data-unless="n">Stopped before any coupons were clipped.</p>
+<div class="actions">
+<button type="button" class="btn primary" data-action="start" data-slot="again"></button>
+</div>
+</template>
+
+<template id="state-done">
+<header class="head"><h1 tabindex="-1" class="count"><span class="num" data-slot="n">0</span> <span class="unit" data-slot="clippedLabel">coupons clipped</span></h1></header>
+<div class="cut" data-full><span class="mark" data-kind="check"><svg aria-hidden="true"><use href="#i-check"/></svg></span></div>
+<div class="total" data-if="cardTotal"><p class="tag"><span class="vh" data-slot="cardTotal"></span><span aria-hidden="true"><span class="cur">$</span><span data-slot="dollars"></span><span class="cents" data-slot="cents"></span></span></p><p class="caption">Kroger's total for every coupon on your card, old and new</p></div>
+<p>Scan your card or enter your phone number at checkout. They're in the Kroger app too.</p>
+<p class="small" data-if="boostCoupons">Skipped <span data-slot="boostCoupons"></span> that only Boost members can use.</p>
+<p class="small">Finished <span data-slot="when"></span>.</p>
+<div class="actions">
+<button type="button" class="btn secondary" data-action="start">Check for new coupons</button>
+<a class="link" href="https://www.kroger.com/savings/cl/coupons/" target="_blank" rel="noopener">See your coupons on kroger.com</a>
+</div>
+</template>
+
+<template id="state-nothing-new">
+<header class="head"><h1 tabindex="-1">Nothing new to clip</h1></header>
+<p>Every coupon you can use is already on your card.</p>
+<div class="cut" data-full><span class="mark" data-kind="check"><svg aria-hidden="true"><use href="#i-check"/></svg></span></div>
+<div class="total" data-if="cardTotal"><p class="tag"><span class="vh" data-slot="cardTotal"></span><span aria-hidden="true"><span class="cur">$</span><span data-slot="dollars"></span><span class="cents" data-slot="cents"></span></span></p><p class="caption">Kroger's total for every coupon on your card, old and new</p></div>
+<p class="small" data-if="boostCoupons">Skipped <span data-slot="boostCoupons"></span> that only Boost members can use.</p>
+<p class="small">Checked <span data-slot="when"></span>.</p>
+<div class="actions">
+<button type="button" class="btn secondary" data-action="start">Check for new coupons</button>
+<a class="link" href="https://www.kroger.com/savings/cl/coupons/" target="_blank" rel="noopener">See your coupons on kroger.com</a>
+</div>
+</template>
+
+<template id="state-card-full">
+<header class="head"><h1 tabindex="-1">Your card is full</h1></header>
+<p class="count" data-if="n"><span class="num" data-slot="n"></span> <span class="unit">of <span data-slot="t"></span> clipped</span></p>
+<div class="cut" data-if="n"><progress aria-label="Coupons clipped"></progress><span class="mark" data-kind="bars"><svg aria-hidden="true"><use href="#i-bars"/></svg></span></div>
+<p>Kroger limits how many coupons a card holds, so <span data-slot="left"></span> didn't fit. Space opens up as you use coupons or they expire.</p>
+<div class="actions">
+<a class="btn primary" href="https://www.kroger.com/savings/cl/coupons/" target="_blank" rel="noopener">See your coupons on kroger.com</a>
+<button type="button" class="btn secondary" data-action="start" data-slot="again"></button>
+</div>
+</template>
+
+<template id="state-signed-out">
+<header class="head"><h1 tabindex="-1">Sign in to Kroger</h1></header>
+<p>You aren't signed in to Kroger in this browser. Sign in on kroger.com, then click the Coupon Clipper button again and choose <span data-slot="again"></span>.</p>
+<div class="cut" data-if="n"><progress aria-label="Coupons clipped"></progress><span class="mark" data-kind="alert"><svg aria-hidden="true"><use href="#i-alert"/></svg></span></div>
+<p class="small" data-if="n">Already on your card: <span data-slot="nCoupons"></span> clipped before it stopped.</p>
+<div class="actions">
+<a class="btn primary" href="https://www.kroger.com/signin?redirectUrl=%2Fsavings%2Fcl%2Fcoupons%2F" target="_blank" rel="noopener">Sign in on kroger.com</a>
+<button type="button" class="btn secondary" data-action="start" data-slot="again"></button>
+</div>
+</template>
+
+<template id="state-refused">
+<header class="head"><h1 tabindex="-1">Kroger paused clipping</h1></header>
+<p>Kroger turned Coupon Clipper away, so it stopped to protect your account.</p>
+<p data-if="retryAt">You can try again <span data-slot="retryAt"></span>.</p>
+<div class="cut" data-if="n"><progress aria-label="Coupons clipped"></progress><span class="mark" data-kind="alert"><svg aria-hidden="true"><use href="#i-alert"/></svg></span></div>
+<p class="small" data-if="n">Already on your card: <span data-slot="nCoupons"></span> clipped before it stopped.</p>
+<p class="small">If kroger.com asks you to prove you're a person, do that first.</p>
+<div class="actions">
+<button type="button" class="btn secondary" data-action="start" data-disabled-if="retryAt">Try again</button>
+<a class="link" href="https://www.kroger.com/savings/cl/coupons/" target="_blank" rel="noopener">Open kroger.com</a>
+</div>
+</template>
+
+<template id="state-offline">
+<header class="head"><h1 tabindex="-1">You're offline</h1></header>
+<p>Coupon Clipper can't reach Kroger right now. Connect to the internet, then try again.</p>
+<div class="actions">
+<button type="button" class="btn primary" data-action="start">Try again</button>
+</div>
+</template>
+
+<template id="state-needs-access">
+<header class="head"><h1 tabindex="-1">Allow Coupon Clipper on kroger.com</h1></header>
+<p>Your browser isn't letting Coupon Clipper use kroger.com right now, so it can't clip.</p>
+<p class="small">Click Allow, then say yes when your browser asks. It asks for kroger.com and nothing else.</p>
+<div class="actions">
+<button type="button" class="btn primary" data-action="allow">Allow</button>
+</div>
+</template>
+
+<template id="state-tab-closed">
+<header class="head"><h1 tabindex="-1">The Kroger tab was closed</h1></header>
+<p>Clipping needs that tab open until it's done. Next time, leave it open. It closes by itself.</p>
+<div class="cut" data-if="n"><progress aria-label="Coupons clipped"></progress><span class="mark" data-kind="alert"><svg aria-hidden="true"><use href="#i-alert"/></svg></span></div>
+<p class="small" data-if="n">Already on your card: <span data-slot="nCoupons"></span> clipped before it stopped.</p>
+<div class="actions">
+<button type="button" class="btn primary" data-action="start" data-slot="again"></button>
+</div>
+</template>
+
+<template id="state-needs-update">
+<header class="head"><h1 tabindex="-1">Coupon Clipper needs an update</h1></header>
+<p>Kroger changed its coupons page, so clipping stopped. A newer Coupon Clipper may handle the change.</p>
+<div class="cut" data-if="n"><progress aria-label="Coupons clipped"></progress><span class="mark" data-kind="alert"><svg aria-hidden="true"><use href="#i-alert"/></svg></span></div>
+<p class="small" data-if="n">Already on your card: <span data-slot="nCoupons"></span> clipped before it stopped.</p>
+<p class="small">You have version <span data-slot="version"></span>.</p>
+<div class="actions">
+<a class="btn primary" href="https://coupon-clipper.arunkris.workers.dev/#update" data-href="updateUrl" target="_blank" rel="noopener">Check for an update</a>
+</div>
+</template>
+
+<template id="state-error">
+<header class="head"><h1 tabindex="-1" data-slot="cause">Something went wrong</h1></header>
+<p data-slot="fix"></p>
+<div class="cut" data-if="n"><progress aria-label="Coupons clipped"></progress><span class="mark" data-kind="alert"><svg aria-hidden="true"><use href="#i-alert"/></svg></span></div>
+<p class="small" data-if="n">Already on your card: <span data-slot="nCoupons"></span> clipped before it stopped.</p>
+<div class="actions">
+<button type="button" class="btn primary" data-action="start" data-slot="again" data-if="again"></button>
+<a class="link" href="https://coupon-clipper.arunkris.workers.dev/#update" data-href="updateUrl" target="_blank" rel="noopener">Check for an update</a>
+</div>
+</template>
+</body>
+</html>

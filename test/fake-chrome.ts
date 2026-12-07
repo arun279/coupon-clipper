@@ -56,10 +56,10 @@ export const createWorld = (kroger: Kroger, rejects: Rejects) => {
   const messageListeners: MessageListener[] = [];
   const alarmListeners: AlarmListener[] = [];
   const installedListeners: InstalledListener[] = [];
-  const startupListeners: (() => unknown)[] = [];
   const closedUserTabs: number[] = [];
   const stored: Record<string, unknown> = {};
   const writes: unknown[] = [];
+  const issuedAt: number[] = [];
   const errors: unknown[] = [];
   const world = {
     tabs,
@@ -67,6 +67,7 @@ export const createWorld = (kroger: Kroger, rejects: Rejects) => {
     pending,
     stored,
     writes,
+    issuedAt,
     errors,
     closedUserTabs,
     windows: new Set([1, 2]),
@@ -142,7 +143,6 @@ export const createWorld = (kroger: Kroger, rejects: Rejects) => {
         id: EXTENSION,
         getURL: (path) => `chrome-extension://${EXTENSION}/${path}`,
         onMessage: { addListener: (callback) => messageListeners.push(callback) },
-        onStartup: { addListener: (callback) => startupListeners.push(callback) },
         onInstalled: { addListener: (callback) => installedListeners.push(callback) },
       },
       alarms: {
@@ -173,16 +173,19 @@ export const createWorld = (kroger: Kroger, rejects: Rejects) => {
               world.hasRead = true;
               return items;
             }),
-          set: (items) =>
-            hold(
+          set: (items) => {
+            const issued = world.now;
+            return hold(
               "storage.set",
               () => {
                 Object.assign(stored, structuredClone(items));
                 writes.push(structuredClone(items.state));
+                issuedAt.push(issued);
                 return ok(undefined);
               },
               structuredClone(items.state),
-            ),
+            );
+          },
         },
       },
       tabs: {
@@ -302,7 +305,6 @@ export const createWorld = (kroger: Kroger, rejects: Rejects) => {
     messageListeners.length = 0;
     alarmListeners.length = 0;
     installedListeners.length = 0;
-    startupListeners.length = 0;
   };
 
   const boot = (create: (browser: Browser, host: Host) => void) => {
@@ -358,13 +360,7 @@ export const createWorld = (kroger: Kroger, rejects: Rejects) => {
     installed("update");
   };
 
-  const started = () => {
-    for (const listener of startupListeners) {
-      listener();
-    }
-  };
-
-  const restart = (create: (browser: Browser, host: Host) => void) => {
+  const restart = () => {
     kill();
     const restored = [...tabs.values()];
     tabs.clear();
@@ -372,8 +368,6 @@ export const createWorld = (kroger: Kroger, rejects: Rejects) => {
       tabs.set(world.nextTabId, { ...tab, id: world.nextTabId });
       world.nextTabId += 1;
     }
-    boot(create);
-    started();
   };
 
   const open = (tab: Omit<FakeTab, "id">) => {
@@ -389,7 +383,6 @@ export const createWorld = (kroger: Kroger, rejects: Rejects) => {
     message,
     fireAlarm,
     installed,
-    started,
     reload,
     update,
     restart,

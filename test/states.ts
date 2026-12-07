@@ -3,7 +3,11 @@ import { OUTCOMES, type Progress, type Result, type Run, type Stored } from "../
 
 export const markArb = fc.uuid({ version: 4 }).map((id) => `cc-${id}`);
 
-const count = fc.integer({ min: 0, max: 99_999 });
+const count = fc.oneof(
+  fc.constant(0),
+  fc.integer({ min: 0, max: 5 }),
+  fc.integer({ min: 0, max: 99_999 }),
+);
 
 export const progressArb: fc.Arbitrary<Progress> = fc
   .tuple(

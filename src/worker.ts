@@ -28,7 +28,6 @@ export interface Browser extends Transport {
     id: string;
     getURL(path: string): string;
     onMessage: Listener<[unknown, Sender, Answered]>;
-    onStartup: Listener<[]>;
     onInstalled: Listener<[unknown]>;
   };
   alarms: {
@@ -223,11 +222,19 @@ export const createWorker = (chrome: Browser, host: Host) => {
           (granted): Answer => ({ kind: "access", granted }),
           (): Answer => ({ kind: "rejected" }),
         );
+      case "pause":
+        await host.sleep(effect.ms);
+        return { kind: "done" };
       case "send":
-        await host.sleep(effect.pause);
         return { kind: "exchange", exchange: await send(chrome, effect.tabId, effect.request) };
       case "progress":
-        return outcomeOf(updateRun(run, (current) => ({ ...current, progress: effect.progress })));
+        return outcomeOf(
+          updateRun(run, (current) => ({
+            ...current,
+            startedAt: current.progress === null ? host.now() : current.startedAt,
+            progress: effect.progress,
+          })),
+        );
       case "decide":
         return outcomeOf(updateRun(run, (current) => ({ ...current, outcome: effect.result })));
       case "close":
@@ -248,12 +255,20 @@ export const createWorker = (chrome: Browser, host: Host) => {
     }
   };
 
+  const queueSweep = async (mark: string) => {
+    await write((stored) => ({ ...stored, sweep: [...new Set([...stored.sweep, mark])] }));
+    await arm();
+  };
+
   const drive = async (run: Driver, first: Step, answered: Answered) => {
     let step = first;
     while (step.effect !== null) {
       const effect: Effect = step.effect;
       const answer = await perform(effect, run);
       if (driver !== run) {
+        if (answer.kind === "opened") {
+          await queueSweep(run.mark);
+        }
         return;
       }
       run.quiet = 0;
@@ -383,8 +398,6 @@ export const createWorker = (chrome: Browser, host: Host) => {
       alarmWork = alarmWork.then(onAlarm).catch(host.report);
     }
   });
-
-  chrome.runtime.onStartup.addListener(ready);
 
   chrome.runtime.onInstalled.addListener(() => {
     ignore(arm());

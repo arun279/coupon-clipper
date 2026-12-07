@@ -24,6 +24,7 @@ import {
 } from "../src/run.ts";
 import { at } from "../src/shape.ts";
 import type { Outcome, Result } from "../src/state.ts";
+import { type Draw, draws } from "./draws.ts";
 import { exchangeFor, isRefusal, requestKind } from "./kroger-replies.ts";
 
 const MARK = "cc-00000000-0000-4000-8000-000000000001";
@@ -31,8 +32,6 @@ const OTHER = "cc-00000000-0000-4000-8000-000000000002";
 const TAB = 41;
 const WINDOW = 3;
 const KROGER = "https://www.kroger.com";
-
-type Draw = <T>(arbitrary: fc.Arbitrary<T>) => T;
 
 interface Taken {
   effect: Effect;
@@ -126,6 +125,8 @@ const usualAnswer = (effect: Effect, draw: Draw, faults: Faults): Answer => {
         kind: "exchange",
         exchange: draw(exchangeFor(effect.request, faults[requestKind(effect.request)])),
       };
+    case "pause":
+      return done;
     case "arm":
     case "record":
     case "progress":
@@ -137,7 +138,7 @@ const usualAnswer = (effect: Effect, draw: Draw, faults: Faults): Answer => {
 };
 
 const pauseOf = (effect: Effect) =>
-  effect.kind === "send" || effect.kind === "poll" ? effect.pause : 0;
+  effect.kind === "pause" ? effect.ms : effect.kind === "poll" ? effect.pause : 0;
 
 const drive = (draw: Draw, stopChance = 40): Taken[] => {
   let step = start(MARK, WINDOW);
@@ -177,7 +178,7 @@ const drive = (draw: Draw, stopChance = 40): Taken[] => {
 
 const runs = (check: (taken: Taken[]) => void, stopChance?: number) => {
   fc.assert(
-    fc.property(fc.gen(), (gen) => check(drive((arbitrary) => gen(() => arbitrary), stopChance))),
+    fc.property(draws, (draw) => check(drive(draw, stopChance))),
     { endOnFailure: true },
   );
 };
@@ -329,6 +330,8 @@ const stepEnding = (effect: Effect, event: Event, sofar: Sofar): Ending => {
     case "record":
     case "progress":
       return unlessRejected(event);
+    case "pause":
+      return event.stop ? "stopped" : "continue";
     case "open":
       sofar.openedAt = event.now;
       return answer.kind === "opened" ? unlessRejected(event) : "interrupted";
@@ -383,6 +386,23 @@ const krogerFigures = (taken: readonly Taken[]) =>
     },
     { cardTotal: null, clipped: 0 },
   );
+
+const refusedPage = (effect: Effect, event: Event) =>
+  effect.kind === "poll" &&
+  event.online &&
+  event.answer.kind === "tab" &&
+  event.answer.complete &&
+  event.answer.url?.startsWith(KROGER) === true &&
+  !event.answer.url.includes("connect-auth") &&
+  !event.answer.url.endsWith(MARK);
+
+const refusalBy = (effect: Effect, event: Event) => {
+  if (refusedPage(effect, event)) {
+    return "page";
+  }
+  const reply = replyOf(event);
+  return reply !== undefined && isRefusal(reply) ? "reply" : null;
+};
 
 describe("next", () => {
   it("ends exactly when, and how, the plan's tables say for each answer", () => {
@@ -443,7 +463,7 @@ describe("next", () => {
       for (const { event, after } of taken) {
         if (event.stop) {
           expect(isClip(after.effect)).toBe(false);
-          expect(after.effect?.kind).not.toBe("open");
+          expect(["open", "pause"]).not.toContain(after.effect?.kind);
         }
       }
       if (resultOf(taken).outcome === "stopped") {
@@ -452,29 +472,20 @@ describe("next", () => {
     }, 8);
   });
 
-  it("shows a refusal even when Stop was pressed", () => {
+  it("shows a refusal even when Stop was pressed, and locks Try again only when Kroger refused", () => {
     runs((taken) => {
+      let refusedBy: "reply" | "page" | null = null;
       for (const { effect, event, after } of working(taken)) {
-        const reply = replyOf(event);
-        const refusedPage =
-          effect.kind === "poll" &&
-          event.online &&
-          event.answer.kind === "tab" &&
-          event.answer.complete &&
-          event.answer.url?.startsWith(KROGER) === true &&
-          !event.answer.url.includes("connect-auth") &&
-          !event.answer.url.endsWith(MARK);
-        if ((reply !== undefined && isRefusal(reply)) || refusedPage) {
+        const by = refusalBy(effect, event);
+        if (by !== null) {
           expect(after.effect).toMatchObject({ kind: "decide", result: { outcome: "blocked" } });
+          refusedBy = by;
         }
       }
-      const result = resultOf(taken);
-      if (result.outcome === "blocked") {
-        expect(result.retryAt).toBeGreaterThanOrEqual(result.endedAt);
-        expect(result.retryAt).toBeLessThanOrEqual(result.endedAt + 24 * 60 * 60 * 1000);
-      } else {
-        expect(result.retryAt).toBeNull();
-      }
+      const { outcome, retryAt, endedAt } = resultOf(taken);
+      expect(retryAt === null).toBe(outcome !== "blocked" || refusedBy !== "reply");
+      expect(retryAt ?? endedAt).toBeGreaterThanOrEqual(endedAt);
+      expect(retryAt ?? endedAt).toBeLessThanOrEqual(endedAt + 24 * 60 * 60 * 1000);
     }, 4);
   });
 
@@ -482,9 +493,14 @@ describe("next", () => {
     runs((taken) => {
       for (const { effect } of taken) {
         expect(pauseOf(effect)).toBe(
-          effect.kind === "poll" ? POLL_PAUSE_MS : isClip(effect) ? CLIP_PAUSE_MS : 0,
+          effect.kind === "poll" ? POLL_PAUSE_MS : effect.kind === "pause" ? CLIP_PAUSE_MS : 0,
         );
       }
+      taken.forEach(({ effect }, index) => {
+        if (isClip(effect)) {
+          expect(taken[index - 1]?.effect.kind).toBe("pause");
+        }
+      });
       const sent = sends(taken);
       const kinds = sent.map(({ request }) => requestKind(request));
       expect(kinds.join(" ")).toMatch(/^(context( list)*( clip)*( totals)?)?$/);

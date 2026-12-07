@@ -1,0 +1,378 @@
+:root {
+  --paper: #ffffff;
+  --ink: #13251b;
+  --soft: #48584e;
+  --line: #74837a;
+  --action: #0a6b3b;
+  --action-hover: #07552e;
+  --on-action: #ffffff;
+  --tag: #ffd84a;
+  --tag-ink: #231c00;
+  --alert: #b3261e;
+  --focus: #13251b;
+  --display: Bahnschrift, "DIN Alternate", "Segoe UI", system-ui, sans-serif;
+  --body: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #141c17;
+    --ink: #edf3ef;
+    --soft: #aebdb4;
+    --line: #72837a;
+    --action: #7fe0a6;
+    --action-hover: #9bebbb;
+    --on-action: #0a2415;
+    --alert: #ffa194;
+    --focus: #ffd84a;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  width: 22.5rem;
+  max-width: 100vw;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 0.9375rem / 1.45 var(--body);
+}
+
+main {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.25rem;
+}
+
+main > * {
+  margin: 0;
+}
+
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.sprite,
+#view [hidden] {
+  display: none;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 0.75rem;
+}
+
+h1 {
+  flex: 1 1 10rem;
+  margin: 0;
+  font: 700 1.4375rem / 1.15 var(--display);
+}
+
+h1:focus {
+  outline: none;
+}
+
+h1:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.count {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 0.5rem;
+}
+
+.num {
+  font: 700 2.875rem / 1 var(--display);
+  font-variant-numeric: tabular-nums;
+}
+
+.unit {
+  font: 400 1rem / 1.2 var(--body);
+  color: var(--soft);
+}
+
+h1.count .unit {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.small {
+  font-size: 0.8125rem;
+  line-height: 1.4;
+  color: var(--soft);
+}
+
+.center {
+  text-align: center;
+}
+
+.cut {
+  --p: 0;
+  --mark: 1.875rem;
+  position: relative;
+  height: 1.5rem;
+  margin-block: 0.25rem;
+}
+
+.cut::before {
+  content: "";
+  position: absolute;
+  inset: 0.6875rem 0 auto;
+  border-top: 2px dashed var(--line);
+}
+
+.cut[data-full] {
+  --p: 1;
+}
+
+.cut[data-full]::after {
+  content: "";
+  position: absolute;
+  inset: 0.625rem 0 auto;
+  border-top: 4px solid var(--action);
+  border-radius: 2px;
+}
+
+.cut progress {
+  appearance: none;
+  position: absolute;
+  inset: 0.625rem 0 auto;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  background: transparent;
+}
+
+.cut progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.cut progress::-webkit-progress-value {
+  border-radius: 2px;
+  background: var(--action);
+}
+
+.mark {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: calc((100% - var(--mark)) * var(--p));
+  display: grid;
+  place-items: center;
+  width: var(--mark);
+  height: 1.5rem;
+  background: var(--paper);
+  transition: left 0.4s ease-out;
+}
+
+.mark svg {
+  width: 1rem;
+  height: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.mark[data-kind="scissors"] {
+  color: var(--ink);
+}
+
+.mark[data-kind="scissors"] svg {
+  width: 1.625rem;
+  height: 1.625rem;
+  stroke-width: 2.2;
+}
+
+.mark:not([data-kind="scissors"])::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 50%;
+  width: 1.5rem;
+  translate: -50% 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  background: var(--disc);
+}
+
+.mark:not([data-kind="scissors"]) svg {
+  position: relative;
+  color: var(--paper);
+}
+
+.mark[data-kind="check"] {
+  --disc: var(--action);
+}
+
+.mark[data-kind="check"] svg {
+  color: var(--on-action);
+}
+
+.mark[data-kind="bars"] {
+  --disc: var(--ink);
+}
+
+.mark[data-kind="alert"] {
+  --disc: var(--alert);
+}
+
+.cut[data-busy] .mark svg {
+  animation: snip 0.6s ease-in-out infinite alternate;
+}
+
+@keyframes snip {
+  to {
+    scale: 1 0.72;
+  }
+}
+
+.total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.tag {
+  padding: 0.3125rem 0.5625rem 0.25rem;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: var(--tag);
+  color: var(--tag-ink);
+  font: 700 2.125rem / 1 var(--display);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tag .cur,
+.tag .cents {
+  font-size: 0.5em;
+  vertical-align: 0.72em;
+}
+
+.tag .cents {
+  margin-left: 2px;
+}
+
+.caption {
+  flex: 1 1 8rem;
+  font-size: 0.875rem;
+  line-height: 1.35;
+}
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  margin-top: 0.25rem;
+}
+
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.625rem 1rem;
+  border: 2px solid transparent;
+  border-radius: 8px;
+  font: 600 0.9375rem / 1.2 var(--body);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn.primary {
+  background: var(--action);
+  color: var(--on-action);
+}
+
+.btn.primary:hover {
+  background: var(--action-hover);
+}
+
+.btn.secondary {
+  border-color: var(--ink);
+  background: transparent;
+  color: var(--ink);
+}
+
+.btn.secondary:hover {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+}
+
+.btn:disabled,
+.btn:disabled:hover {
+  border-color: var(--line);
+  border-style: dashed;
+  background: transparent;
+  color: var(--soft);
+  cursor: default;
+}
+
+.stop {
+  flex: none;
+  min-width: 5.5rem;
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  color: var(--ink);
+  font-weight: 600;
+  text-underline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cut[data-busy] .mark svg {
+    animation: none;
+  }
+
+  .mark {
+    transition: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .cut progress {
+    forced-color-adjust: none;
+  }
+
+  .cut progress::-webkit-progress-value {
+    background: Highlight;
+  }
+
+  .mark:not([data-kind="scissors"]) svg {
+    color: CanvasText;
+  }
+}

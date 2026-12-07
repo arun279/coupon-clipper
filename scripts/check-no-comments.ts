@@ -57,6 +57,21 @@ const shellComments = (node: unknown): number => {
   );
 };
 
+const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const PNG_TEXT_CHUNKS = new Set(["tEXt", "iTXt", "zTXt", "eXIf"]);
+
+const pngComments: CountComments = (_source, path) => {
+  const bytes = readFileSync(path);
+  if (!bytes.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) {
+    throw new Error("not a PNG file");
+  }
+  let found = 0;
+  for (let at = PNG_SIGNATURE.length; at < bytes.length; at += 12 + bytes.readUInt32BE(at)) {
+    found += PNG_TEXT_CHUNKS.has(bytes.toString("latin1", at + 4, at + 8)) ? 1 : 0;
+  }
+  return found;
+};
+
 const counters: Record<string, CountComments> = {
   ".ts": scriptComments,
   ".js": scriptComments,
@@ -79,6 +94,7 @@ const counters: Record<string, CountComments> = {
   },
   ".tla": tlaComments,
   ".cfg": cfgComments,
+  ".png": pngComments,
   ".gitignore": (source) => source.split("\n").filter((line) => line.startsWith("#")).length,
 };
 

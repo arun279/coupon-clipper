@@ -18,6 +18,8 @@ export default defineConfig({
         "src/messages.ts": fullCoverage,
         "src/marks.ts": fullCoverage,
         "src/run.ts": fullCoverage,
+        "src/view.ts": fullCoverage,
+        "src/popup.ts": fullCoverage,
       },
     },
   },

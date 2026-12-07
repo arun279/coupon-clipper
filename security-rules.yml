@@ -70,9 +70,18 @@ rules:
   - id: generated-runs-end-on-failure
     languages: [typescript]
     severity: ERROR
-    message: "A property over fc.gen() must pass { endOnFailure: true }, because shrinking a long generated run runs out of memory."
+    message: "A property over draws must pass { endOnFailure: true }, because shrinking a long generated run runs out of memory."
     patterns:
       - pattern-either:
-          - pattern: fc.assert(fc.property(..., fc.gen(), ...), ...)
-          - pattern: fc.assert(fc.asyncProperty(..., fc.gen(), ...), ...)
+          - pattern: fc.assert(fc.property(..., draws, ...), ...)
+          - pattern: fc.assert(fc.asyncProperty(..., draws, ...), ...)
       - pattern-not: "fc.assert($PROPERTY, {..., endOnFailure: true, ...})"
+
+  - id: generator-per-run
+    languages: [typescript]
+    severity: ERROR
+    message: "Use draws from test/draws.ts. A shared fc.gen() caches every arbitrary it is handed for the whole property, so memory grows with every run."
+    paths:
+      exclude:
+        - test/draws.ts
+    pattern: fc.gen()

@@ -3,15 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 import type { Reply, Request } from "../src/kroger.ts";
 import { newMark } from "../src/marks.ts";
 import { parseAnswer, parseMessage } from "../src/messages.ts";
+import { at } from "../src/shape.ts";
 import { badge, parseState, type Stored } from "../src/state.ts";
 import { createWorker } from "../src/worker.ts";
+import { type Draw, draws } from "./draws.ts";
 import { type Call, createWorld, flush, type Kroger, POPUP } from "./fake-chrome.ts";
 import { contextReply, couponArb, listReply, requestKind } from "./kroger-replies.ts";
 import { clipReply } from "./replies.ts";
 
 vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-
-type Draw = <T>(arbitrary: fc.Arbitrary<T>) => T;
 
 const crashable = new Set([
   "tabs.create",
@@ -76,17 +76,24 @@ const createSimulation = (draw: Draw) => {
   const { kroger, accepted, cardTotal } = fakeKroger(draw);
   const odds = draw(fc.constantFrom(0, 15, 200));
   const settings = { calm: false };
-  const rejects = (api: string) =>
-    !settings.calm &&
-    odds > 0 &&
-    api !== "storage.set" &&
-    draw(fc.integer({ min: 0, max: odds })) === 0;
+  const rejected = new Set<string>();
+  const rejects = (api: string) => {
+    const rejecting =
+      !settings.calm &&
+      odds > 0 &&
+      api !== "storage.set" &&
+      draw(fc.integer({ min: 0, max: odds })) === 0;
+    if (rejecting) {
+      rejected.add(api);
+    }
+    return rejecting;
+  };
   const fake = createWorld(kroger, rejects);
   const { world } = fake;
   const presses: Press[] = [];
   const hung = new Set<Call | undefined>();
   const armedWhileIdle: Stored[] = [];
-  const counts = { strangersAnswered: 0 };
+  const counts = { strangersAnswered: 0, strandedRuns: 0 };
 
   const boot = () => {
     fake.boot(createWorker);
@@ -214,7 +221,7 @@ const createSimulation = (draw: Draw) => {
       world.tabs.delete(draw(fc.constantFrom(...world.tabs.keys(), 0)));
     },
     restart: () => {
-      fake.restart(createWorker);
+      fake.restart();
     },
     update: () => {
       fake.update(createWorker);
@@ -251,6 +258,11 @@ const createSimulation = (draw: Draw) => {
     settings.calm = true;
     world.online = true;
     await settle();
+    if (parseState(world.stored.state).run !== null && !world.alarms.has("watchdog")) {
+      counts.strandedRuns += 1;
+      boot();
+      await settle();
+    }
   };
 
   const runOnce = async () => {
@@ -265,13 +277,52 @@ const createSimulation = (draw: Draw) => {
     };
   };
 
-  const clipTwice = async () => {
+  const welcome = () => {
     world.access = true;
     kroger.signedIn = true;
     world.windows.add(1);
+  };
+
+  const clipTwice = async () => {
+    welcome();
     const first = await runOnce();
     const second = await runOnce();
     return { first, second, cardTotal: cardTotal() };
+  };
+
+  const isClipCall = ({ api, detail }: Call) =>
+    api === "scripting.executeScript" &&
+    String(at(detail, "request", "path")).includes("clip-unclip");
+
+  const stopMidway = async () => {
+    welcome();
+    press("clip");
+    await flush();
+    const steps = draw(fc.nat({ max: 40 }));
+    for (let step = 0; step < steps; step += 1) {
+      land();
+      deliver(true);
+      await flush();
+    }
+    const live = parseState(world.stored.state).run !== null;
+    press("stop");
+    await flush();
+    const atStop = {
+      accepted: accepted.length,
+      inFlight: world.pending.filter(isClipCall).length,
+      record: parseState(world.stored.state).run,
+    };
+    await settle();
+    return { live, stop: presses.at(-1), ...atStop, after: accepted.length };
+  };
+
+  const showResult = async () => {
+    welcome();
+    await runOnce();
+    press("hello");
+    await flush();
+    await settle();
+    return parseState(world.stored.state).last;
   };
 
   return {
@@ -282,6 +333,7 @@ const createSimulation = (draw: Draw) => {
     hung,
     armedWhileIdle,
     counts,
+    rejected,
     actions,
     boot,
     deliver,
@@ -290,6 +342,8 @@ const createSimulation = (draw: Draw) => {
     noteIdle,
     calmDown,
     clipTwice,
+    stopMidway,
+    showResult,
   };
 };
 
@@ -332,8 +386,8 @@ type Simulation = Awaited<ReturnType<typeof simulate>>;
 
 const simulations = async (check: (simulation: Simulation) => Promise<void> | void) => {
   await fc.assert(
-    fc.asyncProperty(fc.gen(), async (gen) => {
-      await check(await simulate((arbitrary) => gen(() => arbitrary)));
+    fc.asyncProperty(draws, async (draw) => {
+      await check(await simulate(draw));
     }),
     { endOnFailure: true },
   );
@@ -355,7 +409,7 @@ const finalState = ({ world }: Simulation): Stored => parseState(world.stored.st
 
 const answerKinds = { hello: ["state"], stop: ["ok"], clip: ["started", "joined"] };
 
-describe("worker", { timeout: 20_000 }, () => {
+describe("worker", () => {
   it("never closes a tab the user opened and ignores anything but its own popup's messages", async () => {
     await simulations(({ world, counts }) => {
       expect(world.closedUserTabs).toEqual([]);
@@ -365,7 +419,8 @@ describe("worker", { timeout: 20_000 }, () => {
 
   it("leaves no run, marked tab, alarm or pending call behind, even when killed after any call", async () => {
     await simulations((simulation) => {
-      const { world } = simulation;
+      const { world, counts, rejected } = simulation;
+      expect(counts.strandedRuns === 0 || rejected.has("alarms.create")).toBe(true);
       expect(world.errors).toEqual([]);
       expect(world.pending.filter((call) => !simulation.hung.has(call))).toEqual([]);
       expect(finalState(simulation).run).toBeNull();
@@ -403,6 +458,20 @@ describe("worker", { timeout: 20_000 }, () => {
     });
   });
 
+  it("times the time-left estimate from the first progress write, not from the record", async () => {
+    await simulations(({ world }) => {
+      const firstProgress = new Map<string, number>();
+      world.writes.forEach((write, index) => {
+        const { run } = parseState(write);
+        if (run?.progress != null) {
+          const since = firstProgress.get(run.mark) ?? world.issuedAt[index];
+          firstProgress.set(run.mark, since ?? Number.NaN);
+          expect(run.startedAt).toBe(since);
+        }
+      });
+    });
+  });
+
   it("answers each press at most once, and a clip only once its run is stored", async () => {
     await simulations(({ world, presses }) => {
       for (const sent of presses) {
@@ -431,6 +500,26 @@ describe("worker", { timeout: 20_000 }, () => {
       expect(second.accepted).toBe(0);
       expect(second.result?.cardTotal).toBe(cardTotal);
       expect(simulation.world.alarms.size).toBe(0);
+    });
+  });
+
+  it("starts no new clip once Stop is answered and marks the stored run stopped", async () => {
+    await simulations(async (simulation) => {
+      const { live, stop, accepted, inFlight, record, after } = await simulation.stopMidway();
+      expect(stop?.answers.map((answer) => parseAnswer(answer)?.kind)).toEqual(["ok"]);
+      expect(after - accepted).toBeLessThanOrEqual(inFlight);
+      if (live && record !== null) {
+        expect(record.stop).toBe(true);
+      }
+      expect(simulation.world.alarms.size).toBe(0);
+    });
+  });
+
+  it("marks the last result seen once the popup has asked for it, which clears the badge", async () => {
+    await simulations(async (simulation) => {
+      const last = await simulation.showResult();
+      expect(last?.seen).toBe(true);
+      expect(simulation.world.badge.text).toBe("");
     });
   });
 });

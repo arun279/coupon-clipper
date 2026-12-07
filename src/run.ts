@@ -31,7 +31,8 @@ export type Effect =
   | { kind: "keep"; tabId: number }
   | { kind: "poll"; tabId: number; pause: number }
   | { kind: "access" }
-  | { kind: "send"; tabId: number; request: Request; pause: number }
+  | { kind: "pause"; ms: number }
+  | { kind: "send"; tabId: number; request: Request }
   | { kind: "progress"; progress: Progress }
   | { kind: "decide"; result: Result }
   | { kind: "close"; tabId: number }
@@ -65,6 +66,7 @@ type WorkPhase =
   | "context"
   | "list"
   | "progress"
+  | "pause"
   | "clip"
   | "totals";
 
@@ -139,8 +141,8 @@ const decide = (
   return end({ ...state, result }, "decide", { kind: "decide", result });
 };
 
-const sendFrom = (state: Working, phase: WorkPhase, request: Request, pause = 0): Step =>
-  go(state, phase, { kind: "send", tabId: state.tabId, request, pause });
+const sendFrom = (state: Working, phase: WorkPhase, request: Request): Step =>
+  go(state, phase, { kind: "send", tabId: state.tabId, request });
 
 const poll = (state: Working) =>
   go(state, "poll", { kind: "poll", tabId: state.tabId, pause: POLL_PAUSE_MS });
@@ -229,7 +231,7 @@ const afterPoll = (state: Working, event: Event): Step => {
     return go(state, "access", { kind: "access" });
   }
   if (where === "refused") {
-    return decide(state, "blocked", now, retryAt(null, now));
+    return decide(state, "blocked", now);
   }
   return untilStop(state, event, () =>
     now > state.deadline ? decide(state, "interrupted", now) : poll(state),
@@ -256,13 +258,22 @@ const afterContext = (state: Working, event: Event) =>
     return untilStop(ready, event, () => sendFrom(ready, "list", listRequest(read.headers, 0)));
   });
 
+const nextRequest = (state: Working) => {
+  const [id] = state.pending;
+  return id === undefined
+    ? sendFrom(state, "totals", totalsRequest(state.headers))
+    : sendFrom(state, "clip", clipRequest(state.headers, id));
+};
+
 const clipNext = (state: Working, event: Event) =>
-  untilStop(state, event, () => {
-    const [id] = state.pending;
-    return id === undefined
-      ? sendFrom(state, "totals", totalsRequest(state.headers))
-      : sendFrom(state, "clip", clipRequest(state.headers, id), CLIP_PAUSE_MS);
-  });
+  untilStop(state, event, () =>
+    state.pending.length === 0
+      ? nextRequest(state)
+      : go(state, "pause", { kind: "pause", ms: CLIP_PAUSE_MS }),
+  );
+
+const afterPause = (state: Working, event: Event) =>
+  untilStop(state, event, () => nextRequest(state));
 
 const listed = (state: Working, event: Event, found: readonly Coupon[], cardTotal: number) => {
   const { eligible, boostSkipped } = selectCoupons(found);
@@ -385,6 +396,8 @@ export const next = (state: RunState, event: Event): Step => {
       return afterList(state, event);
     case "progress":
       return afterProgress(state, event);
+    case "pause":
+      return afterPause(state, event);
     case "clip":
       return afterClip(state, event);
     case "totals":
