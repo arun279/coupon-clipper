@@ -200,3 +200,13 @@ jobs:
       - run: pnpm vulnerabilities
       - run: pnpm signatures
       - run: pnpm sast
+
+  checks:
+    if: always()
+    needs: [gates, mutation-shards, mutation, mutation-score, model-changes, tlc, browser, security]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
