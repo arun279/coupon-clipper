@@ -158,14 +158,7 @@ const createSimulation = (draw: Draw) => {
   };
 
   const land = () => {
-    for (const tab of world.tabs.values()) {
-      const target = URL.parse(tab.url ?? "")?.searchParams.get("redirectUrl");
-      if (tab.status === "loading" && target !== null && target !== undefined) {
-        tab.url = kroger.signedIn ? `${KROGER}${target}` : undefined;
-      } else {
-        tab.status = "complete";
-      }
-    }
+    fake.land();
   };
 
   const discard = (scriptedOnly: boolean) => {
@@ -445,10 +438,13 @@ describe("worker", () => {
         expect(mark === null || before === null || before === mark).toBe(true);
       });
       const expected = badge(finalState(simulation));
-      expect(world.badge.text).toBe(expected.text);
-      if (expected.text !== "") {
+      if (world.hasRead) {
+        expect(world.badge.text).toBe(expected.text);
+      }
+      if (world.hasRead && expected.text !== "") {
         expect(world.badge.color).toBe(expected.color);
       }
+      expect(settled(world.writes).filter(({ seen }) => seen)).toEqual([]);
     });
   });
 

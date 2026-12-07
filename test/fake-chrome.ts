@@ -210,7 +210,7 @@ export const createWorld = (kroger: Kroger, rejects: Rejects) => {
           ),
         update: (tabId, { autoDiscardable }) =>
           withTab("tabs.update", tabId, (tab) => {
-            tab.keep = !autoDiscardable;
+            tab.keep = autoDiscardable === false;
             return view(tab);
           }),
         get: (tabId) => withTab("tabs.get", tabId, view),
@@ -345,8 +345,13 @@ export const createWorld = (kroger: Kroger, rejects: Rejects) => {
     }
   };
 
+  const forgetBadge = () => {
+    world.badge = { text: "", color: "" };
+  };
+
   const reload = () => {
     kill();
+    forgetBadge();
     alarms.clear();
     periodic.clear();
   };
@@ -359,11 +364,23 @@ export const createWorld = (kroger: Kroger, rejects: Rejects) => {
 
   const restart = () => {
     kill();
+    forgetBadge();
     const restored = [...tabs.values()];
     tabs.clear();
     for (const tab of restored) {
       tabs.set(world.nextTabId, { ...tab, id: world.nextTabId });
       world.nextTabId += 1;
+    }
+  };
+
+  const land = () => {
+    for (const tab of tabs.values()) {
+      const target = URL.parse(tab.url ?? "")?.searchParams.get("redirectUrl");
+      if (tab.status === "loading" && target !== null && target !== undefined) {
+        tab.url = kroger.signedIn ? `${KROGER}${target}` : undefined;
+      } else {
+        tab.status = "complete";
+      }
     }
   };
 
@@ -383,6 +400,7 @@ export const createWorld = (kroger: Kroger, rejects: Rejects) => {
     reload,
     update,
     restart,
+    land,
     open,
   };
 };
