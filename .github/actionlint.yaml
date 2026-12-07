@@ -1,0 +1,4 @@
+paths:
+  .github/workflows/*.yml:
+    ignore:
+      - 'specifying action "\$/\.github/actions/setup" in invalid format'
