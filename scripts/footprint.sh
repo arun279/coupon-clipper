@@ -15,7 +15,7 @@ measure() {
   git archive "$1" | tar -x -C "$tree"
   {
     (cd "$tree" && scc --no-cocomo --by-file --format json --not-match 'pnpm-lock\.yaml' .) | jq '
-      [.[].Files[] | {area: (if (.Location | startswith("src/")) then "product" elif (.Location | startswith("test/")) then "tests" else "tooling" end), Code, Comment, Complexity}]
+      [.[].Files[] | {area: (if (.Location | startswith("src/")) then "product" elif (.Location | startswith("test/fixtures/")) then "test fixtures" elif (.Location | startswith("test/")) then "tests" else "tooling" end), Code, Comment, Complexity}]
       | group_by(.area)
       | map({
           "\(.[0].area) code lines": (map(.Code) | add),
