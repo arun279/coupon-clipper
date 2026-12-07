@@ -11,9 +11,10 @@
     "duplication": "jscpd . --config .jscpd.json --exit-code 1",
     "spelling": "cspell --no-progress --no-must-find-files \"src/**\" \"test/**\"",
     "comments": "node scripts/check-no-comments.ts",
+    "workflows": "actionlint && zizmor --offline --no-progress .github",
     "test": "vitest run --coverage",
     "fuzz": "FUZZ=release vitest run",
-    "check": "pnpm lint && pnpm typecheck && pnpm deadcode && pnpm duplication && pnpm spelling && pnpm comments && pnpm test",
+    "check": "pnpm lint && pnpm typecheck && pnpm deadcode && pnpm duplication && pnpm spelling && pnpm comments && pnpm workflows && pnpm test",
     "secrets": "betterleaks git --staged --redact --no-banner",
     "secrets-history": "betterleaks git --redact --no-banner",
     "mutation": "stryker run && node scripts/check-mutation.ts",
@@ -44,5 +45,12 @@
     "typescript": "7.0.2",
     "vitest": "5.1.1",
     "yaml": "2.9.1"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "24.20.0",
+      "onFail": "error"
+    }
   }
 }

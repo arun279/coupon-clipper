@@ -2,6 +2,6 @@
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": ["test/**/*.test.ts"],
   "project": ["src/**/*.ts", "test/**/*.ts", "*.ts"],
-  "ignoreBinaries": ["betterleaks", "osv-scanner", "opengrep", "shfmt"],
+  "ignoreBinaries": ["actionlint", "betterleaks", "osv-scanner", "opengrep", "shfmt", "zizmor"],
   "ignoreDependencies": ["fta-cli"]
 }
