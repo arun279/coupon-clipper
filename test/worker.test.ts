@@ -379,12 +379,19 @@ const simulate = async (draw: Draw) => {
 
 type Simulation = Awaited<ReturnType<typeof simulate>>;
 
+const failedBefore = [{ seed: -2082679837, run: 2389 }].flatMap(({ seed, run }) =>
+  fc
+    .sample(draws, { seed, numRuns: run + 1 })
+    .slice(run)
+    .map((draw): [Draw] => [draw]),
+);
+
 const simulations = async (check: (simulation: Simulation) => Promise<void> | void) => {
   await fc.assert(
     fc.asyncProperty(draws, async (draw) => {
       await check(await simulate(draw));
     }),
-    { endOnFailure: true },
+    { endOnFailure: true, examples: failedBefore },
   );
 };
 

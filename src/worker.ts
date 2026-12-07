@@ -259,10 +259,11 @@ export const createWorker = (chrome: Browser, host: Host) => {
     }
   };
 
-  const queueSweep = async (mark: string) => {
-    await write((stored) => ({ ...stored, sweep: [...new Set([...stored.sweep, mark])] }));
-    await arm();
-  };
+  const queueSweep = (mark: string) =>
+    Promise.all([
+      write((stored) => ({ ...stored, sweep: [...new Set([...stored.sweep, mark])] })),
+      arm(),
+    ]);
 
   const drive = async (run: Driver, first: Step, answered: Answered) => {
     let step = first;
