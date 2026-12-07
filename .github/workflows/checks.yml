@@ -59,17 +59,17 @@ jobs:
       - uses: $/.github/actions/setup
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
-          path: reports/stryker-incremental.json
-          key: stryker-${{ matrix.shard.name }}-${{ hashFiles('pnpm-lock.yaml', 'stryker.config.json', 'vitest.config.ts') }}-${{ github.sha }}
-          restore-keys: stryker-${{ matrix.shard.name }}-${{ hashFiles('pnpm-lock.yaml', 'stryker.config.json', 'vitest.config.ts') }}-
-      - run: pnpm exec stryker run --incremental --mutate "$MUTATE" ${FORCE:+--force}
+          path: reports/stryker-incremental
+          key: stryker-${{ matrix.shard.name }}-${{ hashFiles('pnpm-lock.yaml', 'stryker.config.json', 'vitest.config.ts', 'scripts/mutation*.ts') }}-${{ github.sha }}
+          restore-keys: stryker-${{ matrix.shard.name }}-${{ hashFiles('pnpm-lock.yaml', 'stryker.config.json', 'vitest.config.ts', 'scripts/mutation*.ts') }}-
+      - run: node scripts/mutation.ts "$SHARD"
         env:
-          MUTATE: ${{ matrix.shard.mutate }}
+          SHARD: ${{ matrix.shard.name }}
           FORCE: ${{ github.event_name == 'push' && 'yes' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: mutation-${{ matrix.shard.name }}
-          path: reports/mutation/mutation.json
+          path: reports/mutation/*.json
           retention-days: 1
 
   mutation-score:
@@ -86,7 +86,7 @@ jobs:
         with:
           pattern: mutation-*
           path: reports
-      - run: node scripts/check-mutation.ts reports/mutation-*/mutation.json
+      - run: node scripts/check-mutation.ts reports/mutation-*/*.json
 
   model-changes:
     runs-on: ubuntu-24.04

@@ -1,6 +1,4 @@
-import { readFileSync } from "node:fs";
-
-const REPORT = "reports/mutation/mutation.json";
+import { globSync, readFileSync } from "node:fs";
 
 const minimumScore = new Map([
   ["src/kroger.ts", 90],
@@ -40,7 +38,8 @@ const filesOf = (path: string): [string, unknown][] => {
   return Object.entries(files);
 };
 
-const reports = process.argv.length > 2 ? process.argv.slice(2) : [REPORT];
+const reports =
+  process.argv.length > 2 ? process.argv.slice(2) : globSync("reports/mutation/*.json");
 const files: Record<string, { mutants: unknown[] }> = {};
 for (const [path, file] of reports.flatMap(filesOf)) {
   const mutants: unknown[] =

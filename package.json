@@ -19,7 +19,7 @@
     "check": "pnpm lint && pnpm typecheck && pnpm deadcode && pnpm duplication && pnpm spelling && pnpm comments && pnpm workflows && pnpm test && pnpm size",
     "secrets": "betterleaks git --staged --redact --no-banner",
     "secrets-history": "betterleaks git --redact --no-banner",
-    "mutation": "stryker run && node scripts/check-mutation.ts",
+    "mutation": "node scripts/mutation.ts && node scripts/check-mutation.ts",
     "vulnerabilities": "osv-scanner scan source --lockfile pnpm-lock.yaml",
     "signatures": "pnpm audit signatures",
     "sast": "opengrep scan --config security-rules.yml --error .",

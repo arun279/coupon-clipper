@@ -2,7 +2,7 @@ import { globSync, readFileSync } from "node:fs";
 
 const SPLIT = "src/worker.ts";
 const SPLIT_PARTS = 3;
-const FILE_PARTS = 3;
+const FILE_PARTS = 2;
 const SKIPPED = ["src/background.ts", "src/popup-page.ts", SPLIT];
 
 interface Bin {
@@ -53,14 +53,14 @@ const bins = globSync("src/*.ts")
     Array.from({ length: FILE_PARTS }, (): Bin => ({ weight: 0, files: [] })),
   );
 
-const shards = [
-  ...bins.map((bin, part) => ({
-    name: `files-${part + 1}`,
-    mutate: [...bin.files].sort().join(","),
-  })),
+export const shards = [
+  ...bins.map((bin, part) => ({ name: `files-${part + 1}`, targets: [...bin.files].sort() })),
   ...ends.map((end, part) => ({
     name: `worker-${part + 1}`,
-    mutate: `${SPLIT}:${(ends[part - 1] ?? 0) + 1}-${end}`,
+    targets: [`${SPLIT}:${(ends[part - 1] ?? 0) + 1}-${end}`],
   })),
 ];
-process.stdout.write(`shards=${JSON.stringify(shards)}\n`);
+
+if (import.meta.main) {
+  process.stdout.write(`shards=${JSON.stringify(shards)}\n`);
+}
