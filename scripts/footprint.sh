@@ -9,6 +9,10 @@ exists() {
   git rev-parse -q --verify "$1^{commit}" >/dev/null
 }
 
+if exists "$base" && exists "$head"; then
+  base=$(git merge-base "$base" "$head")
+fi
+
 extract() {
   local tree=$trees/$2
   mkdir "$tree"
@@ -28,7 +32,7 @@ lines() {
 
 scores() {
   if [[ -d $1/src ]]; then
-    fta "$1/src" "${fta_options[@]}" --json | jq 'map({"src/\(.file_name)": .fta_score}) | add // {}'
+    fta "$1/src" --exclude-under 0 --json | jq 'map({"src/\(.file_name)": .fta_score}) | add // {}'
   else
     echo '{}'
   fi
@@ -36,9 +40,6 @@ scores() {
 
 base_tree=$(extract "$base" base)
 head_tree=$(extract "$head" head)
-gate=$(jq -er '.scripts.maintainability | capture("^fta src (?<options>.*) --score-cap (?<cap>[0-9]+)$")' "$head_tree/package.json")
-cap=$(jq -er .cap <<<"$gate")
-read -ra fta_options <<<"$(jq -er .options <<<"$gate")"
 base_scores=$(scores "$base_tree")
 head_scores=$(scores "$head_tree")
 base_lines=$(lines "$base_tree")
@@ -50,19 +51,15 @@ fi
 
 echo "Footprint of $(git rev-parse --short "$head") against $(git rev-parse --short "$base" 2>/dev/null || echo "nothing")"
 echo
-echo "### Gated"
+echo "### Maintainability (FTA score, lower is better)"
 echo
-echo "The gates check fails when a source file's FTA maintainability score is above $cap; lower is better."
+jq -nr --argjson base "$base_scores" --argjson head "$head_scores" '
+  def cell: if . == null then "-" else . * 100 | round / 100 | tostring end;
+  "| File | Base | Head |",
+  "| --- | ---: | ---: |",
+  ($base * $head | keys[] | "| \(.) | \($base[.] | cell) | \($head[.] | cell) |")'
 echo
-jq -nr --argjson base "$base_scores" --argjson head "$head_scores" --argjson cap "$cap" '
-  def cell: if . == null then "-" else . * 10 | round / 10 | tostring end;
-  "| File | Base | Head | Result |",
-  "| --- | ---: | ---: | --- |",
-  ($base * $head | keys[] | "| \(.) | \($base[.] | cell) | \($head[.] | cell) | \(if $head[.] == null then "removed" elif $head[.] > $cap then "fail" else "pass" end) |")'
-echo
-echo "The gates and mutation checks also fail on lint and complexity rules, type errors, dead code, duplication, spelling, comments, coverage and mutation score minimums; those limits are in the repo's config files."
-echo
-echo "### Size, not gated"
+echo "### Size"
 echo
 jq -nr --argjson base "$base_lines" --argjson head "$head_lines" '
   def cell: if . == null then "-" else tostring end;
