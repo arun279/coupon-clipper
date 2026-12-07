@@ -25,12 +25,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
       - run: |
-          existing=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("Footprint of "))) | .id' | head -n 1)
-          if [[ -n $existing ]]; then
-            gh api --silent --method PATCH "repos/$REPO/issues/comments/$existing" -F "body=@$RUNNER_TEMP/footprint.md"
-          else
-            gh api --silent "repos/$REPO/issues/$PR/comments" -F "body=@$RUNNER_TEMP/footprint.md"
-          fi
+          posted=$(gh api "repos/$REPO/issues/$PR/comments" -F "body=@$RUNNER_TEMP/footprint.md" --jq .id)
+          gh api "repos/$REPO/issues/$PR/comments" --paginate --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | startswith(\"Footprint of \")) and .id != $posted) | .id" |
+            while read -r id; do
+              gh api --silent --method DELETE "repos/$REPO/issues/comments/$id"
+            done
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
