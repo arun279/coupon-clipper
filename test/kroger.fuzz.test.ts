@@ -367,7 +367,7 @@ describe("requests", () => {
       fc.property(fc.nat(), (offset) => {
         const query = new URLSearchParams(listRequest({}, offset).path.split("?")[1]);
         expect(query.get("page.offset")).toBe(String(offset));
-        expect(query.get("page.size")).toBe("72");
+        expect(query.get("page.size")).toBe("1000");
         expect(query.get("filter.status")).toBe("unclipped");
       }),
     );

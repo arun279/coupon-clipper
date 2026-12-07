@@ -17,6 +17,7 @@ import {
 
 const KROGER = "https://www.kroger.com";
 const MiB = 1024 * 1024;
+const LIMIT = 4 * MiB;
 
 const onPage = (origin = KROGER) => {
   vi.stubGlobal("location", { origin });
@@ -225,15 +226,15 @@ describe("fetchInPage", () => {
     );
   });
 
-  it("reads a body of exactly 2 MiB across chunks", async () => {
+  it("reads a body of exactly 4 MiB across chunks", async () => {
     onPage();
     const chunk = new Uint8Array(MiB).fill(0x61);
-    answer(new Response(streamOf([chunk, chunk]).body));
+    answer(new Response(streamOf([chunk, chunk, chunk, chunk]).body));
     const result = await fetchInPage(preferencesRequest);
-    expect(result.tag === "reply" && result.body.length).toBe(2 * MiB);
+    expect(result.tag === "reply" && result.body.length).toBe(LIMIT);
   });
 
-  it("stops reading and cancels the download past 2 MiB", async () => {
+  it("stops reading and cancels the download past 4 MiB", async () => {
     onPage();
     const cancel = vi.fn();
     let pulled = 0;
@@ -247,7 +248,7 @@ describe("fetchInPage", () => {
     answer(new Response(endless));
     expect(await fetchInPage(preferencesRequest)).toEqual({ tag: "tooLarge" });
     expect(cancel).toHaveBeenCalled();
-    expect(pulled).toBeLessThan(8);
+    expect(pulled).toBeLessThan(12);
   });
 
   it("decodes a character split across chunks", async () => {
@@ -328,7 +329,7 @@ describe("send", () => {
     ["a numeric content type", [{ result: { tag: "reply", ...reply, contentType: 1 } }]],
     ["a numeric retry hint", [{ result: { tag: "reply", ...reply, retryAfter: 120 } }]],
     ["no body", [{ result: { tag: "reply", ...reply, body: undefined } }]],
-    ["a body over 2 MiB", [{ result: { tag: "reply", ...reply, body: "x".repeat(2 * MiB + 1) } }]],
+    ["a body over 4 MiB", [{ result: { tag: "reply", ...reply, body: "x".repeat(LIMIT + 1) } }]],
   ])("reports a bad shape for %s", async (_, results) => {
     const browser = browserWith(() => Promise.resolve(results));
     expect(await send(browser, 1, preferencesRequest)).toEqual({
@@ -337,9 +338,9 @@ describe("send", () => {
     });
   });
 
-  it("accepts a body of exactly 2 MiB and the edges of the status range", async () => {
+  it("accepts a body of exactly 4 MiB and the edges of the status range", async () => {
     for (const status of [100, 599]) {
-      const body = "x".repeat(2 * MiB);
+      const body = "x".repeat(LIMIT);
       const result = await send(
         pageAnswers({ tag: "reply", ...reply, status, body }),
         1,

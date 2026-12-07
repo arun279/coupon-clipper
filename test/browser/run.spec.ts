@@ -44,7 +44,7 @@ test("clips every coupon within the request budget and closes its tab @throttled
   expect(kroger.hits[0]?.url.pathname).toBe("/signin");
   expect(apiCalls(kroger)).toEqual([
     PREFERENCES,
-    "list 72",
+    "list 1000",
     ...Array.from({ length: 5 }, () => CLIP),
     "list 1",
   ]);
@@ -61,7 +61,7 @@ test.describe("with everything already on the card", () => {
     const { popup, pressed } = await startTimed(extension);
     await expect(heading(popup)).toHaveText("Nothing new to clip");
     expect(performance.now() - pressed).toBeLessThan(5000);
-    expect(apiCalls(kroger)).toEqual([PREFERENCES, "list 72"]);
+    expect(apiCalls(kroger)).toEqual([PREFERENCES, "list 1000"]);
     await expect.poll(() => extension.krogerTabs().length).toBe(0);
   });
 });

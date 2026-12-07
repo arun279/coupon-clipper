@@ -47,7 +47,7 @@ export type TotalsReply = { kind: "totals"; totals: Totals } | Halt;
 
 export type ClipReply = { kind: "clipped" | "alreadyClipped" | "refused" | "cardFull" } | Halt;
 
-const PAGE_SIZE = 72;
+const PAGE_SIZE = 1000;
 const PREFERENCES_PATH = "/atlas/v1/modality/preferences?filter.restrictLafToFc=false";
 const COUPONS_PATH =
   "/atlas/v1/savings-coupons/v2/coupons?projections=coupons.compact&filter.status=unclipped";

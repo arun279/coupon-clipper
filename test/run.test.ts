@@ -589,7 +589,7 @@ describe("next", () => {
       const coupons = sent.flatMap(({ request, exchange }) => {
         const reply = replyOf(exchange);
         const read =
-          reply !== undefined && request.path.includes("page.size=72")
+          reply !== undefined && request.path.includes("page.size=1000")
             ? readList(reply)
             : undefined;
         return read?.kind === "page" ? read.coupons : [];

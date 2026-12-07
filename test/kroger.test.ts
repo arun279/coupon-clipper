@@ -379,10 +379,10 @@ describe("requests", () => {
     });
   });
 
-  it("pages unclipped coupons 72 at a time by item offset", () => {
-    expect(listRequest(headers, 144)).toEqual({
+  it("pages unclipped coupons 1000 at a time by item offset", () => {
+    expect(listRequest(headers, 2000)).toEqual({
       method: "GET",
-      path: "/atlas/v1/savings-coupons/v2/coupons?projections=coupons.compact&filter.status=unclipped&page.size=72&page.offset=144",
+      path: "/atlas/v1/savings-coupons/v2/coupons?projections=coupons.compact&filter.status=unclipped&page.size=1000&page.offset=2000",
       headers,
       body: null,
     });

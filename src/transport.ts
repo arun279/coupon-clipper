@@ -31,11 +31,11 @@ export interface Browser {
 }
 
 const REQUEST_DEADLINE_MS = 30_000;
-const MAX_BODY_CHARS = 2 * 1024 * 1024;
+const MAX_BODY_CHARS = 4 * 1024 * 1024;
 
 export async function fetchInPage(request: Request): Promise<PageResult> {
   const origin = "https://www.kroger.com";
-  const maxBytes = 2 * 1024 * 1024;
+  const maxBytes = 4 * 1024 * 1024;
   const methods = new Map([
     ["/atlas/v1/modality/preferences", "POST"],
     ["/atlas/v1/savings-coupons/v2/coupons", "GET"],
