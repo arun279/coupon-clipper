@@ -16,6 +16,7 @@ export default defineConfig({
         "src/transport.ts": fullCoverage,
         "src/select.ts": fullCoverage,
         "src/shape.ts": fullCoverage,
+        "src/marks.ts": fullCoverage,
       },
     },
   },
