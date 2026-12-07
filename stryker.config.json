@@ -8,6 +8,6 @@
   "jsonReporter": { "fileName": "reports/mutation/mutation.json" },
   "concurrency": 4,
   "timeoutFactor": 3,
-  "ignoreStatic": true,
+  "ignoreStatic": false,
   "thresholds": { "high": 90, "low": 80, "break": 80 }
 }
