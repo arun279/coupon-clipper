@@ -1,4 +1,5 @@
-import type { Reply, Request } from "./kroger.ts";
+import type { Reply } from "./kroger.ts";
+import type { Request } from "./requests.ts";
 import { at } from "./shape.ts";
 
 export type PageResult =

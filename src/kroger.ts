@@ -1,3 +1,4 @@
+import { BASE_HEADERS, type StoreHeaders } from "./requests.ts";
 import { at, isObject } from "./shape.ts";
 
 export interface Reply {
@@ -6,15 +7,6 @@ export interface Reply {
   retryAfter: string | null;
   body: string;
 }
-
-export interface Request {
-  method: "GET" | "POST";
-  path: string;
-  headers: StoreHeaders;
-  body: string | null;
-}
-
-export type StoreHeaders = Readonly<Record<string, string>>;
 
 type Halt =
   | { kind: "signedOut" }
@@ -47,16 +39,6 @@ export type TotalsReply = { kind: "totals"; totals: Totals } | Halt;
 
 export type ClipReply = { kind: "clipped" | "alreadyClipped" | "refused" | "cardFull" } | Halt;
 
-const PAGE_SIZE = 72;
-const PREFERENCES_PATH = "/atlas/v1/modality/preferences?filter.restrictLafToFc=false";
-const COUPONS_PATH =
-  "/atlas/v1/savings-coupons/v2/coupons?projections=coupons.compact&filter.status=unclipped";
-const CLIP_PATH = "/atlas/v1/savings-coupons/v1/clip-unclip";
-const BASE_HEADERS: StoreHeaders = {
-  accept: "application/json, text/plain, */*",
-  "content-type": "application/json",
-  "x-kroger-channel": "WEB",
-};
 const BLOCKED_WAIT_MS = 30 * 60 * 1000;
 const LONGEST_WAIT_MS = 24 * 60 * 60 * 1000;
 
@@ -239,50 +221,6 @@ export const classifyClip = (reply: Reply): ClipReply => {
   }
   return clipCodes.get(code) ?? { kind: "refused" };
 };
-
-const isEligible = (coupon: Coupon) =>
-  !coupon.addedToCard && coupon.canBeAddedToCard && !coupon.boostOnly;
-
-const isBoostSkip = (coupon: Coupon) =>
-  coupon.boostOnly && !coupon.addedToCard && coupon.canBeAddedToCard;
-
-export const selectCoupons = (coupons: readonly Coupon[]) => {
-  const seen = new Set<string>();
-  const unique = coupons.filter(({ id }) => {
-    if (seen.has(id)) {
-      return false;
-    }
-    seen.add(id);
-    return true;
-  });
-  return { eligible: unique.filter(isEligible), boostSkipped: unique.filter(isBoostSkip).length };
-};
-
-export const preferencesRequest: Request = {
-  method: "POST",
-  path: PREFERENCES_PATH,
-  headers: BASE_HEADERS,
-  body: null,
-};
-
-const pageRequest = (headers: StoreHeaders, offset: number, size: number): Request => ({
-  method: "GET",
-  path: `${COUPONS_PATH}&page.size=${String(size)}&page.offset=${String(offset)}`,
-  headers,
-  body: null,
-});
-
-export const listRequest = (headers: StoreHeaders, offset: number) =>
-  pageRequest(headers, offset, PAGE_SIZE);
-
-export const totalsRequest = (headers: StoreHeaders) => pageRequest(headers, 0, 1);
-
-export const clipRequest = (headers: StoreHeaders, couponId: string): Request => ({
-  method: "POST",
-  path: CLIP_PATH,
-  headers,
-  body: JSON.stringify({ action: "CLIP", couponId }),
-});
 
 const waitFrom = (retryAfter: string, now: number) =>
   /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - now;

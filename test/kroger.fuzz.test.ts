@@ -1,16 +1,12 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
-  type Coupon,
   classifyClip,
-  clipRequest,
-  listRequest,
   type Reply,
   readContext,
   readList,
   readTotals,
   retryAt,
-  selectCoupons,
 } from "../src/kroger.ts";
 import {
   clipReply,
@@ -330,56 +326,6 @@ describe("readContext", () => {
         const header = reply.kind === "context" ? reply.headers["x-laf-object"] : undefined;
         expect(header).toMatch(/^[\x20-\x7e]+$/);
         expect(dig(JSON.parse(header ?? ""), "0", "note")).toBe(text);
-      }),
-    );
-  });
-});
-
-describe("selectCoupons", () => {
-  const coupon: fc.Arbitrary<Coupon> = fc.record({
-    id: fc.constantFrom("a", "b", "c", "d", "e", "f"),
-    addedToCard: fc.boolean(),
-    canBeAddedToCard: fc.boolean(),
-    boostOnly: fc.boolean(),
-  });
-
-  it("selects exactly the first copy of every eligible coupon, in Kroger's order", () => {
-    fc.assert(
-      fc.property(fc.array(coupon, { maxLength: 20 }), (coupons) => {
-        const firsts = coupons.filter(
-          (c, index) => coupons.findIndex((o) => o.id === c.id) === index,
-        );
-        const { eligible, boostSkipped } = selectCoupons(coupons);
-        expect(eligible).toEqual(
-          firsts.filter((c) => !c.addedToCard && c.canBeAddedToCard && !c.boostOnly),
-        );
-        expect(boostSkipped).toBe(
-          firsts.filter((c) => c.boostOnly && !c.addedToCard && c.canBeAddedToCard).length,
-        );
-      }),
-    );
-  });
-});
-
-describe("requests", () => {
-  it("puts the offset, page size and unclipped filter into every list path", () => {
-    fc.assert(
-      fc.property(fc.nat(), (offset) => {
-        const query = new URLSearchParams(listRequest({}, offset).path.split("?")[1]);
-        expect(query.get("page.offset")).toBe(String(offset));
-        expect(query.get("page.size")).toBe("72");
-        expect(query.get("filter.status")).toBe("unclipped");
-      }),
-    );
-  });
-
-  it("sends exactly the coupon id it was given, whatever characters it holds", () => {
-    fc.assert(
-      fc.property(fc.string({ unit: "binary" }), (id) => {
-        expect(JSON.parse(clipRequest({}, id).body ?? "")).toEqual({
-          action: "CLIP",
-          couponId: id,
-        });
       }),
     );
   });
