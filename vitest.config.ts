@@ -25,6 +25,7 @@ export default defineConfig({
         "src/select.ts": fullCoverage,
         "src/shape.ts": fullCoverage,
         "src/marks.ts": fullCoverage,
+        "src/state.ts": fullCoverage,
         "scripts/mutation-score.ts": fullCoverage,
         "scripts/tla-comments.ts": fullCoverage,
       },
