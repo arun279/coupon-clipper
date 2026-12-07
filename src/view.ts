@@ -124,7 +124,7 @@ const live = (run: Run, joined: boolean, now: number): View => {
     const announce =
       clipped === null
         ? "Stopping. No coupons have been clipped yet."
-        : "Stopping. Finishing the coupon in progress.";
+        : "Stopping. Finishing the coupons in progress.";
     return { name: "stopping", slots: { ...clipped, announce } };
   }
   if (progress === null) {

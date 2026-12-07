@@ -19,7 +19,7 @@
 
 <template id="state-ready">
 <header class="head"><h1 tabindex="-1">Clip all your Kroger coupons</h1></header>
-<p>Adds every coupon you can use to your Kroger card, using a Kroger tab in the background. About 4 minutes the first time, seconds after that.</p>
+<p>Adds every coupon you can use to your Kroger card, using a Kroger tab in the background. Under a minute the first time, seconds after that.</p>
 <div class="cut"><span class="mark" data-kind="scissors"><svg aria-hidden="true"><use href="#i-scissors"/></svg></span></div>
 <div class="actions">
 <button type="button" class="btn primary" data-action="start">Clip all coupons</button>
@@ -54,7 +54,7 @@
 <header class="head"><h1 tabindex="-1">Stopping</h1></header>
 <p class="count" data-if="n"><span class="num" data-slot="n"></span> <span class="unit">of <span data-slot="t"></span> clipped</span></p>
 <div class="cut" data-if="n"><progress aria-label="Coupons clipped"></progress><span class="mark" data-kind="scissors"><svg aria-hidden="true"><use href="#i-scissors"/></svg></span></div>
-<p data-if="n">Finishing the coupon in progress.</p>
+<p data-if="n">Finishing the coupons in progress.</p>
 <p data-unless="n">No coupons have been clipped yet.</p>
 </template>
 
