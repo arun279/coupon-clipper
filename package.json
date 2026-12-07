@@ -11,7 +11,7 @@
     "duplication": "jscpd . --config .jscpd.json --exit-code 1",
     "spelling": "cspell --no-progress --no-must-find-files \"src/**\" \"test/**\"",
     "comments": "node scripts/check-no-comments.ts",
-    "maintainability": "fta src --config-path fta.json",
+    "maintainability": "fta src --exclude-under 0 --score-cap 60",
     "workflows": "actionlint && zizmor --offline --no-progress .github",
     "test": "vitest run --coverage",
     "fuzz": "FUZZ=release vitest run",

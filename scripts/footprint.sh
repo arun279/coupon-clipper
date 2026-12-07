@@ -9,6 +9,10 @@ exists() {
   git rev-parse -q --verify "$1^{commit}" >/dev/null
 }
 
+if exists "$base" && exists "$head"; then
+  base=$(git merge-base "$base" "$head")
+fi
+
 extract() {
   local tree=$trees/$2
   mkdir "$tree"
@@ -28,7 +32,7 @@ lines() {
 
 scores() {
   if [[ -d $1/src ]]; then
-    fta "$1/src" --json | jq 'map({"src/\(.file_name)": (.fta_score * 10 | round / 10)}) | add // {}'
+    fta "$1/src" --exclude-under 0 --json | jq 'map({"src/\(.file_name)": .fta_score}) | add // {}'
   else
     echo '{}'
   fi
@@ -36,34 +40,34 @@ scores() {
 
 base_tree=$(extract "$base" base)
 head_tree=$(extract "$head" head)
+base_scores=$(scores "$base_tree")
+head_scores=$(scores "$head_tree")
+base_lines=$(lines "$base_tree")
+head_lines=$(lines "$head_tree")
+diff_stat=""
+if exists "$base"; then
+  diff_stat=$(git diff --shortstat "$base" "$head")
+fi
 
 echo "Footprint of $(git rev-parse --short "$head") against $(git rev-parse --short "$base" 2>/dev/null || echo "nothing")"
 echo
-echo "### Gated"
+echo "### Maintainability (FTA score, lower is better)"
 echo
-echo "The gates check fails when a file's FTA maintainability score is above the limit; lower is better."
+jq -nr --argjson base "$base_scores" --argjson head "$head_scores" '
+  def cell: if . == null then "-" else . * 100 | round / 100 | tostring end;
+  "| File | Base | Head |",
+  "| --- | ---: | ---: |",
+  ($base * $head | keys[] | "| \(.) | \($base[.] | cell) | \($head[.] | cell) |")'
 echo
-jq -nr --argjson base "$(scores "$base_tree")" --argjson head "$(scores "$head_tree")" --argjson limit "$(jq .score_cap "$head_tree/fta.json")" '
-  def cell: if . == null then "-" else tostring end;
-  "| File | Limit | Base | Head | Result |",
-  "| --- | ---: | ---: | ---: | --- |",
-  ($base * $head | keys[] | "| \(.) | \($limit) | \($base[.] | cell) | \($head[.] | cell) | \(if $head[.] == null then "removed" elif $head[.] > $limit then "fail" else "pass" end) |")'
+echo "### Size"
 echo
-echo "The gates and mutation checks also enforce, without a number here:"
-echo "- no comments in any file"
-echo "- cognitive complexity of at most $(jq '.linter.rules.complexity.noExcessiveCognitiveComplexity.options.maxAllowedComplexity' "$head_tree/biome.json") per function (Biome)"
-echo "- cyclomatic complexity of at most $(jq '.rules["eslint/complexity"][1].max' "$head_tree/.oxlintrc.json") per function (oxlint)"
-echo "- the coverage thresholds in vitest.config.ts and the mutation score minimums in scripts/check-mutation.ts"
-echo
-echo "### Size, not gated"
-echo
-jq -nr --argjson base "$(lines "$base_tree")" --argjson head "$(lines "$head_tree")" '
+jq -nr --argjson base "$base_lines" --argjson head "$head_lines" '
   def cell: if . == null then "-" else tostring end;
   def change: if .[0] == null or .[1] == null then "-" else .[1] - .[0] | if . > 0 then "+\(.)" else tostring end end;
   "| Area | Base | Head | Change |",
   "| --- | ---: | ---: | ---: |",
   ($base * $head | keys[] | "| \(.) | \($base[.] | cell) | \($head[.] | cell) | \([$base[.], $head[.]] | change) |")'
-if exists "$base"; then
+if [[ -n $diff_stat ]]; then
   echo
-  echo "Diff:$(git diff --shortstat "$base" "$head")"
+  echo "Diff:$diff_stat"
 fi
