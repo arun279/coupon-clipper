@@ -147,7 +147,7 @@ export const createWorker = (chrome: Browser, host: Host) => {
     const raw: unknown = await chrome.storage.local.get("state");
     memory = parseState(at(raw, "state"));
     const dead = memory.run;
-    await (dead !== null || memory.sweep.length > 0 ? arm().catch(() => undefined) : disarm());
+    await (dead !== null || memory.sweep.length > 0 ? arm() : disarm());
     showBadge();
     if (dead !== null) {
       await settleDead(dead);

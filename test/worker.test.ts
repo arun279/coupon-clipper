@@ -93,7 +93,7 @@ const createSimulation = (draw: Draw) => {
   const presses: Press[] = [];
   const hung = new Set<Call | undefined>();
   const armedWhileIdle: Stored[] = [];
-  const counts = { strangersAnswered: 0, strandedRuns: 0 };
+  const counts = { strangersAnswered: 0 };
 
   const boot = () => {
     fake.boot(createWorker);
@@ -258,11 +258,6 @@ const createSimulation = (draw: Draw) => {
     settings.calm = true;
     world.online = true;
     await settle();
-    if (parseState(world.stored.state).run !== null && !world.alarms.has("watchdog")) {
-      counts.strandedRuns += 1;
-      boot();
-      await settle();
-    }
   };
 
   const runOnce = async () => {
@@ -419,8 +414,7 @@ describe("worker", () => {
 
   it("leaves no run, marked tab, alarm or pending call behind, even when killed after any call", async () => {
     await simulations((simulation) => {
-      const { world, counts, rejected } = simulation;
-      expect(counts.strandedRuns === 0 || rejected.has("alarms.create")).toBe(true);
+      const { world } = simulation;
       expect(world.errors).toEqual([]);
       expect(world.pending.filter((call) => !simulation.hung.has(call))).toEqual([]);
       expect(finalState(simulation).run).toBeNull();

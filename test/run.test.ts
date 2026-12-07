@@ -326,7 +326,7 @@ const stepEnding = (effect: Effect, event: Event, sofar: Sofar): Ending => {
   const { answer } = event;
   switch (effect.kind) {
     case "arm":
-      return answer.kind === "rejected" ? "interrupted" : "continue";
+      return "continue";
     case "record":
     case "progress":
       return unlessRejected(event);

@@ -369,9 +369,7 @@ export const next = (state: RunState, event: Event): Step => {
   const failed = event.answer.kind === "rejected";
   switch (state.phase) {
     case "arm":
-      return failed
-        ? decide(state, "interrupted", event.now)
-        : go(state, "record", { kind: "record" });
+      return go(state, "record", { kind: "record" });
     case "record":
       return failed
         ? decide(state, "interrupted", event.now)

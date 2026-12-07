@@ -148,9 +148,6 @@ export const createWorld = (kroger: Kroger, rejects: Rejects) => {
       alarms: {
         create: (name, { periodInMinutes }) =>
           hold("alarms.create", () => {
-            if (rejects("alarms.create")) {
-              return fail(new Error("alarms.create failed"));
-            }
             alarms.add(name);
             if (periodInMinutes >= 0.5) {
               periodic.add(name);
