@@ -465,6 +465,7 @@ describe("send", () => {
     await vi.advanceTimersByTimeAsync(29_999);
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toBe(true);
     expect(await pending).toEqual({ kind: "failed", cause: "frozenOrTimedOut" });
     expect(browser.tabs.get).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
