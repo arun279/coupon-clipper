@@ -88,14 +88,10 @@ export const createWorker = (chrome: Browser, host: Host) => {
   let reconciled: Promise<void> | null = null;
   let alarmWork = Promise.resolve();
 
-  const ignore = (call: Promise<unknown>) => {
-    call.catch(() => undefined);
-  };
-
   const showBadge = () => {
     const { text, color } = badge(memory);
-    ignore(chrome.action.setBadgeText({ text }));
-    ignore(chrome.action.setBadgeBackgroundColor({ color }));
+    void chrome.action.setBadgeText({ text });
+    void chrome.action.setBadgeBackgroundColor({ color });
   };
 
   const write = (update: (stored: Stored) => Stored) => {
@@ -165,9 +161,7 @@ export const createWorker = (chrome: Browser, host: Host) => {
     );
 
   const finish = (run: Driver) => {
-    if (driver === run) {
-      driver = null;
-    }
+    driver = null;
     run.recorded.resolve();
     run.finished.resolve();
   };
@@ -253,8 +247,7 @@ export const createWorker = (chrome: Browser, host: Host) => {
           })),
         );
       case "clear":
-        finish(run);
-        ignore(disarm());
+        void disarm();
         return { kind: "done" };
     }
   };
@@ -309,7 +302,7 @@ export const createWorker = (chrome: Browser, host: Host) => {
     answered(answerOf({ kind: "state", state: memory }));
     const last = memory.last;
     if (last !== null && !last.seen) {
-      ignore(write((stored) => ({ ...stored, last: { ...last, seen: true } })));
+      void write((stored) => ({ ...stored, last: { ...last, seen: true } }));
     }
   };
 
@@ -318,7 +311,7 @@ export const createWorker = (chrome: Browser, host: Host) => {
     if (driver !== null) {
       driver.stop = true;
       if (current?.mark === driver.mark) {
-        ignore(write((stored) => ({ ...stored, run: { ...current, stop: true } })));
+        void write((stored) => ({ ...stored, run: { ...current, stop: true } }));
       }
     }
     answered(answerOf({ kind: "ok" }));
@@ -358,7 +351,7 @@ export const createWorker = (chrome: Browser, host: Host) => {
       ...stored,
       sweep: stored.sweep.filter((mark) => !marks.includes(mark)),
     }));
-    if (driver === null && memory.run === null && memory.sweep.length === 0) {
+    if (driver === null && memory.sweep.length === 0) {
       await disarm();
     }
   };
@@ -398,14 +391,12 @@ export const createWorker = (chrome: Browser, host: Host) => {
     return true;
   });
 
-  chrome.alarms.onAlarm.addListener(({ name }) => {
-    if (name === WATCHDOG) {
-      alarmWork = alarmWork.then(onAlarm).catch(host.report);
-    }
+  chrome.alarms.onAlarm.addListener(() => {
+    alarmWork = alarmWork.then(onAlarm).catch(host.report);
   });
 
   chrome.runtime.onInstalled.addListener(() => {
-    ignore(arm());
+    void arm();
   });
 
   ready().catch(host.report);
