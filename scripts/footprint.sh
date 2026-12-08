@@ -3,18 +3,16 @@ set -euo pipefail
 head=$(git rev-parse --verify "${2:-HEAD}^{commit}")
 base=$(git rev-parse -q --verify "${1:-HEAD~1}^{commit}" || true)
 if [[ -n $base ]]; then
-  base=$(git merge-base "$base" "$head")
+  base=$(git merge-base "$base" "$head" || true)
 fi
 trees=$(mktemp -d)
 trap 'rm -rf "$trees"' EXIT
 
 extract() {
-  local tree=$trees/$2
-  mkdir "$tree"
+  mkdir "$trees/$2"
   if [[ -n $1 ]]; then
-    git archive "$1" | tar -x -C "$tree"
+    git archive "$1" | tar -x -C "$trees/$2"
   fi
-  echo "$tree"
 }
 
 lines() {
@@ -33,12 +31,12 @@ scores() {
   fi
 }
 
-base_tree=$(extract "$base" base)
-head_tree=$(extract "$head" head)
-base_scores=$(scores "$base_tree")
-head_scores=$(scores "$head_tree")
-base_lines=$(lines "$base_tree")
-head_lines=$(lines "$head_tree")
+extract "$base" base
+extract "$head" head
+base_scores=$(scores "$trees/base")
+head_scores=$(scores "$trees/head")
+base_lines=$(lines "$trees/base")
+head_lines=$(lines "$trees/head")
 head_label=$(git rev-parse --short "$head")
 base_label=nothing
 diff_stat=""

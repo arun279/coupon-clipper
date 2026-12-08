@@ -6,7 +6,7 @@ downloads=$HOME/.cache/ci-tools
 bin=$HOME/.local/ci-tools/bin
 mkdir -p "$downloads" "$bin"
 for tool in "$@"; do
-  url=$(jq -er --arg tool "$tool" '.[$tool].url' "$manifest")
+  url=$(jq -er --arg tool "$tool" '.[$tool].url // error("\($tool) is not in tools.json")' "$manifest")
   sha=$(jq -er --arg tool "$tool" '.[$tool].sha256' "$manifest")
   path=$(jq -er --arg tool "$tool" '.[$tool].path // $tool' "$manifest")
   file=$downloads/$sha
