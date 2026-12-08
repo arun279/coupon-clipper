@@ -3,10 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
   actionHitsOf,
   controlConfig,
+  definedPropertiesOf,
+  hasRestrictedSection,
   invariantsOf,
   livenessNamesOf,
+  MODEL_GROUPS,
   meets,
   missingTargets,
+  parseCli,
   parseJavaMajor,
   propertiesOf,
   specOf,
@@ -16,7 +20,48 @@ import {
   verdictOf,
 } from "../scripts/tlc-verdict.ts";
 
-describe("invariantsOf, propertiesOf, and specOf", () => {
+describe("parseCli and MODEL_GROUPS", () => {
+  it("preserves all config names when --group is absent and strips flag values when present", () => {
+    expect(parseCli(["DesignCoverage"], undefined)).toEqual({
+      controlsOnly: false,
+      group: undefined,
+      selected: ["DesignCoverage"],
+    });
+    expect(parseCli(["Mutant_A", "Mutant_B"], undefined)).toEqual({
+      controlsOnly: false,
+      group: undefined,
+      selected: ["Mutant_A", "Mutant_B"],
+    });
+    expect(parseCli(["--controls", "Mutant_A"], undefined)).toEqual({
+      controlsOnly: true,
+      group: undefined,
+      selected: ["Mutant_A"],
+    });
+    expect(parseCli(["--group", "safety"], undefined)).toEqual({
+      controlsOnly: false,
+      group: "safety",
+      selected: [],
+    });
+    expect(parseCli(["--group"], undefined)).toEqual({
+      controlsOnly: false,
+      group: "",
+      selected: [],
+    });
+    expect(parseCli([], "liveness-core")).toEqual({
+      controlsOnly: false,
+      group: "liveness-core",
+      selected: [],
+    });
+    expect(parseCli([], "")).toEqual({
+      controlsOnly: false,
+      group: undefined,
+      selected: [],
+    });
+    expect(MODEL_GROUPS).toEqual(["liveness-core", "liveness-popup", "safety", "mutants-controls"]);
+  });
+});
+
+describe("invariantsOf, propertiesOf, specOf, and hasRestrictedSection", () => {
   it("extracts all INVARIANT(S) and PROPERTY/PROPERTIES sections, including repeated blocks and uppercase names", () => {
     const cfg = [
       "  leadingToken",
@@ -38,7 +83,7 @@ describe("invariantsOf, propertiesOf, and specOf", () => {
     expect(propertiesOf("SPECIFICATION Spec\nINVARIANTS\nTypeOK\n")).toEqual([]);
   });
 
-  it("ends a section at every TLC keyword", () => {
+  it("ends a section at every TLC keyword and flags restricted Design sections", () => {
     const keywords = [
       "SPECIFICATION",
       "CONSTANT",
@@ -48,12 +93,27 @@ describe("invariantsOf, propertiesOf, and specOf", () => {
       "SYMMETRY",
       "VIEW",
       "CONSTRAINT",
+      "CONSTRAINTS",
       "ACTION_CONSTRAINT",
+      "ACTION_CONSTRAINTS",
       "CHECK_DEADLOCK",
+      "ALIAS",
+      "POSTCONDITION",
     ];
     for (const kw of keywords) {
       const cfg = `INVARIANTS\nTypeOK\n${kw}\nAfterKeyword\n`;
       expect(invariantsOf(cfg)).toEqual(["TypeOK"]);
+    }
+    expect(hasRestrictedSection("SPECIFICATION Spec\nINVARIANTS\nTypeOK\n")).toBe(false);
+    for (const restricted of [
+      "CONSTRAINT",
+      "CONSTRAINTS",
+      "ACTION_CONSTRAINT",
+      "ACTION_CONSTRAINTS",
+      "INIT",
+      "NEXT",
+    ]) {
+      expect(hasRestrictedSection(`SPECIFICATION Spec\n${restricted}\nFoo\n`)).toBe(true);
     }
   });
 });
@@ -63,7 +123,7 @@ describe("summarizeConfig and subsumes", () => {
     [
       "SPECIFICATION Spec",
       "CONSTANTS",
-      `    Coupons = ${String(overrides.Coupons ?? 2)}`,
+      `    Coupons = ${String(overrides.Coupons ?? 3)}`,
       `    MaxInFlight = ${String(overrides.MaxInFlight ?? 2)}`,
       `    RefuseLimit = ${String(overrides.RefuseLimit ?? 2)}`,
       `    MaxKills = ${String(overrides.MaxKills ?? 1)}`,
@@ -74,9 +134,10 @@ describe("summarizeConfig and subsumes", () => {
       "INVARIANTS",
       "    TypeOK",
       "    RefusalIsShown",
+      "    BoundedInFlight",
     ].join("\n");
 
-  it("checks every upper bound, RefuseLimit, scenario containment, and HealthySpec", () => {
+  it("checks upper bounds, RefuseLimit, in-flight cap binding, scenario containment, and HealthySpec", () => {
     const design = summarizeConfig(makeCfg({}, ["UserTabs"]));
     const mutant = summarizeConfig(
       makeCfg(
@@ -107,6 +168,11 @@ describe("summarizeConfig and subsumes", () => {
       expect(subsumes(weaker, mutant, "RefusalIsShown")).toBe(false);
     }
 
+    const capMutant = summarizeConfig(makeCfg({ Coupons: 2, MaxInFlight: 1 }, ["UserTabs"]));
+    const nonBindingDesign = summarizeConfig(makeCfg({ Coupons: 2, MaxInFlight: 2 }, ["UserTabs"]));
+    expect(subsumes(nonBindingDesign, capMutant, "BoundedInFlight")).toBe(false);
+    expect(subsumes(design, capMutant, "BoundedInFlight")).toBe(true);
+
     const higherRefuse = summarizeConfig(makeCfg({ RefuseLimit: 3 }, ["UserTabs"]));
     expect(subsumes(higherRefuse, mutant, "RefusalIsShown")).toBe(false);
 
@@ -130,24 +196,35 @@ describe("summarizeConfig and subsumes", () => {
     expect(subsumes(minimal, mutant, "RefusalIsShown")).toBe(false);
     expect(subsumes(design, minimal, "RefusalIsShown")).toBe(true);
 
-    const bare = summarizeConfig("SPECIFICATION Spec\nINVARIANTS\nRefusalIsShown\n");
+    const bare = summarizeConfig(
+      "SPECIFICATION Spec\nINVARIANTS\nRefusalIsShown\nBoundedInFlight\n",
+    );
     expect(bare.disabled.size).toBe(0);
     expect(subsumes(bare, bare, "RefusalIsShown")).toBe(false);
+    expect(subsumes(bare, capMutant, "BoundedInFlight")).toBe(false);
   });
 });
 
-describe("livenessNamesOf and parseJavaMajor", () => {
-  it("detects ~> and <> liveness operators while ignoring <<>> empty sequences and headers", () => {
+describe("livenessNamesOf, definedPropertiesOf, and parseJavaMajor", () => {
+  it("detects ~> and <> liveness operators and extracts zero-arg property definitions in the tail section", () => {
     const source = [
       "---- MODULE Clipper ----",
       "EXTENDS Types",
       "Init == clipReplies = <<>>",
       "Helper(t, u)  == t ~> u",
+      "-----------------------------------------------------------------------------",
+      "LeftoverTab(t) == t > 0",
       "NoAutomaticRun == [][x => y]_vars",
       "EveryRunEnds == a ~> b",
       "EventuallyClipped == <>[](done)",
     ].join("\n\n");
     expect([...livenessNamesOf(source)].sort()).toEqual(["EventuallyClipped", "EveryRunEnds"]);
+    expect([...definedPropertiesOf(source)].sort()).toEqual([
+      "EventuallyClipped",
+      "EveryRunEnds",
+      "NoAutomaticRun",
+    ]);
+    expect(definedPropertiesOf("")).toEqual(new Set());
   });
 
   it("parses Java major version from standard version output", () => {

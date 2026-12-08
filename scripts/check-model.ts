@@ -16,9 +16,13 @@ import {
   actionHitsOf,
   type ConfigSummary,
   controlConfig,
+  definedPropertiesOf,
+  hasRestrictedSection,
   livenessNamesOf,
+  MODEL_GROUPS,
   meets,
   missingTargets,
+  parseCli,
   parseJavaMajor,
   propertiesOf,
   subsumes,
@@ -30,6 +34,8 @@ import {
 const TOOLS_MANIFEST = ".github/actions/setup/tools.json";
 const TLA_MODULES = ["Types.tla", "Clipper.tla", "Mutants.tla"];
 const STRUCTURAL_INVARIANTS = new Set(["TypeOK", "OpenHasFreeTab"]);
+const POPUP_LIVENESS = new Set(["DesignPopupLiveness", "DesignHealthyWorker"]);
+const GROUPS = new Set<string>(MODEL_GROUPS);
 const MIN_JAVA_MAJOR = 21;
 
 const javaAtLeast21 = (command: string): boolean => {
@@ -93,7 +99,9 @@ const resolveJar = (): string => {
 
 const java = resolveJava();
 const jar = resolveJar();
-const livenessProperties = livenessNamesOf(readFileSync("model/Clipper.tla", "utf8"));
+const clipperSource = readFileSync("model/Clipper.tla", "utf8");
+const livenessProperties = livenessNamesOf(clipperSource);
+const definedProperties = definedPropertiesOf(clipperSource);
 
 const runSany = (): boolean => {
   const { status, stdout, stderr } = spawnSync(
@@ -137,18 +145,34 @@ const diffConfigFiles = (
   ...[...expectedNames]
     .filter((name) => !cfgNames.has(name))
     .map((name) => `model/expectations.json lists ${name} without model/${name}.cfg`),
+  ...[...expectedNames]
+    .filter((name) => !name.startsWith("Design") && !name.startsWith("Mutant_"))
+    .map((name) => `${name} must start with "Design" or "Mutant_"`),
 ];
 
-const readSummaries = (cfgNames: ReadonlySet<string>): Map<string, ConfigSummary> => {
-  const map = new Map<string, ConfigSummary>();
+const readConfigs = (
+  cfgNames: ReadonlySet<string>,
+): { summaries: Map<string, ConfigSummary>; raw: Map<string, string> } => {
+  const summaries = new Map<string, ConfigSummary>();
+  const raw = new Map<string, string>();
   for (const name of cfgNames) {
-    map.set(name, summarizeConfig(readFileSync(join("model", `${name}.cfg`), "utf8")));
+    const text = readFileSync(join("model", `${name}.cfg`), "utf8");
+    raw.set(name, text);
+    summaries.set(name, summarizeConfig(text));
   }
-  return map;
+  return { summaries, raw };
 };
 
-const singleDesignProblems = (name: string, expected: string, summary: ConfigSummary): string[] => [
+const singleDesignProblems = (
+  name: string,
+  expected: string,
+  summary: ConfigSummary,
+  rawText: string,
+): string[] => [
   ...(expected === "pass" ? [] : [`${name} must expect "pass", got "${expected}"`]),
+  ...(hasRestrictedSection(rawText)
+    ? [`${name} must not declare CONSTRAINT, ACTION_CONSTRAINT, INIT, or NEXT`]
+    : []),
   ...[...STRUCTURAL_INVARIANTS]
     .filter((required) => !summary.checks.has(required))
     .map((required) => `${name} is missing structural invariant ${required}`),
@@ -157,9 +181,16 @@ const singleDesignProblems = (name: string, expected: string, summary: ConfigSum
 const designManifestProblems = (
   entries: Record<string, string>,
   summaries: ReadonlyMap<string, ConfigSummary>,
-): { problems: string[]; declared: Set<string>; designs: ConfigSummary[] } => {
+  raw: ReadonlyMap<string, string>,
+): {
+  problems: string[];
+  declared: Set<string>;
+  allDeclared: Set<string>;
+  designs: ConfigSummary[];
+} => {
   const problems: string[] = [];
   const declared = new Set<string>();
+  const allDeclared = new Set<string>();
   const designs: ConfigSummary[] = [];
   for (const [name, expected] of Object.entries(entries)) {
     const summary = name.startsWith("Design") ? summaries.get(name) : undefined;
@@ -167,14 +198,21 @@ const designManifestProblems = (
       continue;
     }
     designs.push(summary);
-    problems.push(...singleDesignProblems(name, expected, summary));
+    problems.push(...singleDesignProblems(name, expected, summary, raw.get(name) ?? ""));
     for (const check of summary.checks) {
+      allDeclared.add(check);
       if (!STRUCTURAL_INVARIANTS.has(check)) {
         declared.add(check);
       }
     }
   }
-  return { problems, declared, designs };
+  const undeclared = missingTargets(definedProperties, allDeclared);
+  if (undeclared.length > 0) {
+    problems.push(
+      `Clipper.tla properties not declared in any Design config: ${undeclared.join(", ")}`,
+    );
+  }
+  return { problems, declared, allDeclared, designs };
 };
 
 const singleMutantProblems = (
@@ -234,12 +272,12 @@ const validateManifest = (entries: Record<string, string>): boolean => {
       .filter((name) => name.endsWith(".cfg"))
       .map((name) => name.slice(0, -4)),
   );
-  const summaries = readSummaries(cfgNames);
+  const { summaries, raw } = readConfigs(cfgNames);
   const {
     problems: designProblems,
     declared,
     designs,
-  } = designManifestProblems(entries, summaries);
+  } = designManifestProblems(entries, summaries, raw);
   const problems = [
     ...diffConfigFiles(cfgNames, new Set(Object.keys(entries))),
     ...designProblems,
@@ -342,9 +380,6 @@ const runControls = (entries: Record<string, string>, selected: readonly string[
     .every(Boolean);
 };
 
-const POPUP_LIVENESS = new Set(["DesignPopupLiveness", "DesignHealthyWorker"]);
-const GROUPS = new Set(["liveness-core", "liveness-popup", "safety", "mutants-controls"]);
-
 const isLivenessConfig = (cfgText: string): boolean =>
   propertiesOf(cfgText).some((prop) => livenessProperties.has(prop));
 
@@ -403,6 +438,10 @@ const runSuite = (
     }
     return selected.length === 0 || selected.includes(config);
   });
+  if (chosen.length === 0) {
+    process.stderr.write("FAIL selection matched zero configs\n");
+    return false;
+  }
   const configsOk = chosen
     .map(([config, expected]) => runConfigEntry(config, expected))
     .every(Boolean);
@@ -415,28 +454,19 @@ const runSuite = (
   return configsOk;
 };
 
-const parseCli = (
-  args: readonly string[],
-): { controlsOnly: boolean; group: string | undefined; selected: string[] } => {
-  const groupFlag = args.indexOf("--group");
-  const cliGroup = groupFlag === -1 ? undefined : (args[groupFlag + 1] ?? "");
-  const group = cliGroup ?? (process.env.MODEL_GROUP || undefined);
-  const selected = args.filter(
-    (arg, index) => arg !== "--controls" && index !== groupFlag && index !== groupFlag + 1,
-  );
-  return { controlsOnly: args.includes("--controls"), group, selected };
-};
-
 const {
   controlsOnly,
   group: selectedGroup,
   selected: selectedConfigs,
-} = parseCli(process.argv.slice(2));
+} = parseCli(process.argv.slice(2), process.env.MODEL_GROUP);
 
 const expectations = readExpectations();
 const unknownConfigs = selectedConfigs.filter((name) => !(name in expectations));
 if (selectedGroup !== undefined && !GROUPS.has(selectedGroup)) {
   process.stderr.write(`FAIL unknown group: ${selectedGroup}\n`);
+  process.exitCode = 1;
+} else if (selectedGroup !== undefined && selectedConfigs.length > 0) {
+  process.stderr.write("FAIL cannot combine --group / MODEL_GROUP with explicit config names\n");
   process.exitCode = 1;
 } else if (unknownConfigs.length > 0) {
   process.stderr.write(`FAIL unknown config(s): ${unknownConfigs.join(", ")}\n`);

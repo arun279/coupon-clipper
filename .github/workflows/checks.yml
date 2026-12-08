@@ -88,7 +88,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     needs: [model-shard]
+    if: ${{ always() }}
     permissions:
       contents: read
     steps:
-      - run: "true"
+      - env:
+          RESULT: ${{ needs.model-shard.result }}
+        run: test "$RESULT" = success

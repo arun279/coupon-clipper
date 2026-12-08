@@ -8,6 +8,14 @@ const quotedName = /^"([^"]+)"$/;
 const javaVersion = /version "(\d+)(?:\.|")/;
 const livenessOperator = /~>|(?<!<)<>(?!>)/;
 const topLevelDef = /^([A-Za-z]\w*)\s*==/;
+const sectionDivider = "\n----------";
+
+export const MODEL_GROUPS = [
+  "liveness-core",
+  "liveness-popup",
+  "safety",
+  "mutants-controls",
+] as const;
 
 const TLC_KEYWORDS = new Set([
   "SPECIFICATION",
@@ -22,8 +30,21 @@ const TLC_KEYWORDS = new Set([
   "SYMMETRY",
   "VIEW",
   "CONSTRAINT",
+  "CONSTRAINTS",
   "ACTION_CONSTRAINT",
+  "ACTION_CONSTRAINTS",
   "CHECK_DEADLOCK",
+  "ALIAS",
+  "POSTCONDITION",
+]);
+
+const RESTRICTED_DESIGN_KEYWORDS = new Set([
+  "CONSTRAINT",
+  "CONSTRAINTS",
+  "ACTION_CONSTRAINT",
+  "ACTION_CONSTRAINTS",
+  "INIT",
+  "NEXT",
 ]);
 
 const UPPER_BOUNDS = [
@@ -40,6 +61,24 @@ export type ConfigSummary = {
   checks: ReadonlySet<string>;
   numbers: Readonly<Record<string, number>>;
   disabled: ReadonlySet<string>;
+};
+
+export type ParsedCli = {
+  controlsOnly: boolean;
+  group: string | undefined;
+  selected: string[];
+};
+
+export const parseCli = (args: readonly string[], envGroup: string | undefined): ParsedCli => {
+  const groupFlag = args.indexOf("--group");
+  const cliGroup = groupFlag === -1 ? undefined : (args[groupFlag + 1] ?? "");
+  const group = cliGroup ?? (envGroup || undefined);
+  const selected = args.filter(
+    (arg, index) =>
+      arg !== "--controls" &&
+      (groupFlag === -1 || (index !== groupFlag && index !== groupFlag + 1)),
+  );
+  return { controlsOnly: args.includes("--controls"), group, selected };
 };
 
 const sectionOf = (config: string, headings: readonly string[]): readonly string[] => {
@@ -63,6 +102,12 @@ export const invariantsOf = (config: string): readonly string[] =>
 
 export const propertiesOf = (config: string): readonly string[] =>
   sectionOf(config, ["PROPERTY", "PROPERTIES"]);
+
+export const hasRestrictedSection = (config: string): boolean =>
+  config
+    .trim()
+    .split(/\s+/)
+    .some((token) => RESTRICTED_DESIGN_KEYWORDS.has(token));
 
 export const specOf = (config: string): string => specPattern.exec(config)?.[1] ?? "";
 
@@ -90,6 +135,9 @@ export const summarizeConfig = (config: string): ConfigSummary => {
   };
 };
 
+const bindsInFlightCap = (summary: ConfigSummary): boolean =>
+  (summary.numbers.Coupons ?? 0) > (summary.numbers.MaxInFlight ?? 0);
+
 export const subsumes = (design: ConfigSummary, mutant: ConfigSummary, target: string): boolean => {
   if (!design.checks.has(target)) {
     return false;
@@ -103,8 +151,9 @@ export const subsumes = (design: ConfigSummary, mutant: ConfigSummary, target: s
   const refuseOk =
     (design.numbers.RefuseLimit ?? Number.POSITIVE_INFINITY) <=
     (mutant.numbers.RefuseLimit ?? Number.POSITIVE_INFINITY);
+  const capOk = target !== "BoundedInFlight" || bindsInFlightCap(design);
   const scenariosOk = [...design.disabled].every((scenario) => mutant.disabled.has(scenario));
-  return upperOk && refuseOk && scenariosOk;
+  return upperOk && refuseOk && capOk && scenariosOk;
 };
 
 export const livenessNamesOf = (tlaSource: string): Set<string> => {
@@ -113,6 +162,19 @@ export const livenessNamesOf = (tlaSource: string): Set<string> => {
   for (const block of blocks) {
     const name = topLevelDef.exec(block)?.[1];
     if (name !== undefined && livenessOperator.test(block)) {
+      names.add(name);
+    }
+  }
+  return names;
+};
+
+export const definedPropertiesOf = (tlaSource: string): Set<string> => {
+  const splitAt = tlaSource.lastIndexOf(sectionDivider);
+  const tail = splitAt === -1 ? tlaSource : tlaSource.slice(splitAt);
+  const names = new Set<string>();
+  for (const line of tail.split(/\r?\n/)) {
+    const name = topLevelDef.exec(line)?.[1];
+    if (name !== undefined) {
       names.add(name);
     }
   }
