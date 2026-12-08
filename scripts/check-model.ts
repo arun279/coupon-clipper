@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
-import { at, isObject } from "../src/shape.ts";
+import { at } from "../src/shape.ts";
 import {
   actionHitsOf,
   type ConfigSummary,
@@ -23,6 +23,7 @@ import {
   meets,
   missingTargets,
   parseCli,
+  parseExpectations,
   parseJavaMajor,
   propertiesOf,
   subsumes,
@@ -121,18 +122,11 @@ const runSany = (): boolean => {
 };
 
 const readExpectations = (): Record<string, string> => {
-  const raw: unknown = JSON.parse(readFileSync("model/expectations.json", "utf8"));
-  if (!isObject(raw)) {
-    throw new Error("model/expectations.json is not an object");
+  const parsed = parseExpectations(JSON.parse(readFileSync("model/expectations.json", "utf8")));
+  if (parsed === undefined) {
+    throw new Error("model/expectations.json must be an object mapping config names to strings");
   }
-  const result: Record<string, string> = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (typeof value !== "string") {
-      throw new Error(`model/expectations.json entry ${key} is not a string`);
-    }
-    result[key] = value;
-  }
-  return result;
+  return parsed;
 };
 
 const diffConfigFiles = (
@@ -171,7 +165,7 @@ const singleDesignProblems = (
 ): string[] => [
   ...(expected === "pass" ? [] : [`${name} must expect "pass", got "${expected}"`]),
   ...(hasRestrictedSection(rawText)
-    ? [`${name} must not declare CONSTRAINT, ACTION_CONSTRAINT, INIT, or NEXT`]
+    ? [`${name} must not declare VIEW, SYMMETRY, CONSTRAINT, ACTION_CONSTRAINT, INIT, or NEXT`]
     : []),
   ...[...STRUCTURAL_INVARIANTS]
     .filter((required) => !summary.checks.has(required))
@@ -185,7 +179,6 @@ const designManifestProblems = (
 ): {
   problems: string[];
   declared: Set<string>;
-  allDeclared: Set<string>;
   designs: ConfigSummary[];
 } => {
   const problems: string[] = [];
@@ -212,7 +205,15 @@ const designManifestProblems = (
       `Clipper.tla properties not declared in any Design config: ${undeclared.join(", ")}`,
     );
   }
-  return { problems, declared, allDeclared, designs };
+  const missingDefinitions = [...allDeclared].filter(
+    (name) => name !== "TypeOK" && !definedProperties.has(name),
+  );
+  if (missingDefinitions.length > 0) {
+    problems.push(
+      `Design configs declare checks missing from Clipper.tla property section: ${missingDefinitions.join(", ")}`,
+    );
+  }
+  return { problems, declared, designs };
 };
 
 const singleMutantProblems = (
@@ -464,6 +465,9 @@ const expectations = readExpectations();
 const unknownConfigs = selectedConfigs.filter((name) => !(name in expectations));
 if (selectedGroup !== undefined && !GROUPS.has(selectedGroup)) {
   process.stderr.write(`FAIL unknown group: ${selectedGroup}\n`);
+  process.exitCode = 1;
+} else if (controlsOnly && selectedGroup !== undefined) {
+  process.stderr.write("FAIL cannot combine --controls with --group / MODEL_GROUP\n");
   process.exitCode = 1;
 } else if (selectedGroup !== undefined && selectedConfigs.length > 0) {
   process.stderr.write("FAIL cannot combine --group / MODEL_GROUP with explicit config names\n");

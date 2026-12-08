@@ -1,3 +1,5 @@
+import { isObject } from "../src/shape.ts";
+
 const namedViolation = /Error: (?:Invariant|Action property) (\w+) is violated\./;
 const actionCoverage =
   /^<(\w+) line \d+, col \d+ to line \d+, col \d+ of module (\w+)>: (\d+):(\d+)/;
@@ -34,8 +36,8 @@ const TLC_KEYWORDS = new Set([
   "ACTION_CONSTRAINT",
   "ACTION_CONSTRAINTS",
   "CHECK_DEADLOCK",
-  "ALIAS",
-  "POSTCONDITION",
+  "TYPE",
+  "TYPE_CONSTRAINT",
 ]);
 
 const RESTRICTED_DESIGN_KEYWORDS = new Set([
@@ -43,6 +45,8 @@ const RESTRICTED_DESIGN_KEYWORDS = new Set([
   "CONSTRAINTS",
   "ACTION_CONSTRAINT",
   "ACTION_CONSTRAINTS",
+  "VIEW",
+  "SYMMETRY",
   "INIT",
   "NEXT",
 ]);
@@ -221,6 +225,20 @@ export const missingTargets = (
   declared: ReadonlySet<string>,
   targeted: ReadonlySet<string>,
 ): string[] => [...declared].filter((name) => !targeted.has(name));
+
+export const parseExpectations = (raw: unknown): Record<string, string> | undefined => {
+  if (!isObject(raw) || Array.isArray(raw)) {
+    return undefined;
+  }
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value !== "string") {
+      return undefined;
+    }
+    result[key] = value;
+  }
+  return result;
+};
 
 export const controlConfig = (cfgText: string, expected: string): string =>
   cfgText.replace(

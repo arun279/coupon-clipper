@@ -11,6 +11,5 @@
     "shellcheck",
     "shfmt",
     "zizmor"
-  ],
-  "ignoreDependencies": ["fta-cli"]
+  ]
 }

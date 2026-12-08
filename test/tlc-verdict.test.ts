@@ -7,10 +7,10 @@ import {
   hasRestrictedSection,
   invariantsOf,
   livenessNamesOf,
-  MODEL_GROUPS,
   meets,
   missingTargets,
   parseCli,
+  parseExpectations,
   parseJavaMajor,
   propertiesOf,
   specOf,
@@ -20,7 +20,7 @@ import {
   verdictOf,
 } from "../scripts/tlc-verdict.ts";
 
-describe("parseCli and MODEL_GROUPS", () => {
+describe("parseCli", () => {
   it("preserves all config names when --group is absent and strips flag values when present", () => {
     expect(parseCli(["DesignCoverage"], undefined)).toEqual({
       controlsOnly: false,
@@ -42,6 +42,11 @@ describe("parseCli and MODEL_GROUPS", () => {
       group: "safety",
       selected: [],
     });
+    expect(parseCli(["--group", "safety", "Mutant_A"], undefined)).toEqual({
+      controlsOnly: false,
+      group: "safety",
+      selected: ["Mutant_A"],
+    });
     expect(parseCli(["--group"], undefined)).toEqual({
       controlsOnly: false,
       group: "",
@@ -57,7 +62,6 @@ describe("parseCli and MODEL_GROUPS", () => {
       group: undefined,
       selected: [],
     });
-    expect(MODEL_GROUPS).toEqual(["liveness-core", "liveness-popup", "safety", "mutants-controls"]);
   });
 });
 
@@ -97,8 +101,8 @@ describe("invariantsOf, propertiesOf, specOf, and hasRestrictedSection", () => {
       "ACTION_CONSTRAINT",
       "ACTION_CONSTRAINTS",
       "CHECK_DEADLOCK",
-      "ALIAS",
-      "POSTCONDITION",
+      "TYPE",
+      "TYPE_CONSTRAINT",
     ];
     for (const kw of keywords) {
       const cfg = `INVARIANTS\nTypeOK\n${kw}\nAfterKeyword\n`;
@@ -110,6 +114,8 @@ describe("invariantsOf, propertiesOf, specOf, and hasRestrictedSection", () => {
       "CONSTRAINTS",
       "ACTION_CONSTRAINT",
       "ACTION_CONSTRAINTS",
+      "VIEW",
+      "SYMMETRY",
       "INIT",
       "NEXT",
     ]) {
@@ -171,6 +177,7 @@ describe("summarizeConfig and subsumes", () => {
     const capMutant = summarizeConfig(makeCfg({ Coupons: 2, MaxInFlight: 1 }, ["UserTabs"]));
     const nonBindingDesign = summarizeConfig(makeCfg({ Coupons: 2, MaxInFlight: 2 }, ["UserTabs"]));
     expect(subsumes(nonBindingDesign, capMutant, "BoundedInFlight")).toBe(false);
+    expect(subsumes(nonBindingDesign, mutant, "RefusalIsShown")).toBe(true);
     expect(subsumes(design, capMutant, "BoundedInFlight")).toBe(true);
 
     const higherRefuse = summarizeConfig(makeCfg({ RefuseLimit: 3 }, ["UserTabs"]));
@@ -224,6 +231,9 @@ describe("livenessNamesOf, definedPropertiesOf, and parseJavaMajor", () => {
       "EveryRunEnds",
       "NoAutomaticRun",
     ]);
+    expect(definedPropertiesOf("PropA == TRUE\nPropB == FALSE\n")).toEqual(
+      new Set(["PropA", "PropB"]),
+    );
     expect(definedPropertiesOf("")).toEqual(new Set());
   });
 
@@ -308,5 +318,15 @@ describe("missingTargets and controlConfig", () => {
     expect(controlConfig(cfg, "EveryRunEnds")).toBe(
       "CONSTANTS\n    Coupons = 1\nSPECIFICATION Spec\n",
     );
+  });
+
+  it("parses expectations objects and rejects non-objects, arrays, and non-string values", () => {
+    expect(parseExpectations({ DesignA: "pass", Mutant_B: "OneRunTab" })).toEqual({
+      DesignA: "pass",
+      Mutant_B: "OneRunTab",
+    });
+    expect(parseExpectations(null)).toBeUndefined();
+    expect(parseExpectations(["pass"])).toBeUndefined();
+    expect(parseExpectations({ DesignA: 123 })).toBeUndefined();
   });
 });

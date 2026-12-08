@@ -43,6 +43,28 @@ const gatedJobsIn = (path: string): Array<{ id: string; job: unknown; needed: st
     .filter(({ needed }) => needed.length > 0);
 };
 
+const verifiesAllNeeded = (step: unknown, needed: readonly string[]): boolean => {
+  const env = at(step, "env");
+  const run = at(step, "run");
+  if (!isObject(env) || typeof run !== "string") {
+    return false;
+  }
+  const vars = needed.map((dep) => {
+    const target = `\${{ needs.${dep}.result }}`;
+    const match = Object.entries(env).find(([, value]) => value === target);
+    return match?.[0];
+  });
+  if (vars.some((name) => name === undefined)) {
+    return false;
+  }
+  const bound = vars.filter((name): name is string => name !== undefined);
+  if (bound.length === 1 && run.trim() === `test "$${bound[0]}" = success`) {
+    return true;
+  }
+  const expectedArgs = bound.map((name) => `"$${name}"`).join(" ");
+  return run.trim() === `scripts/check-job-results.sh ${expectedArgs}`;
+};
+
 describe("workflow steps", () => {
   it("run one command each, so every longer script lives in a checked shell file", () => {
     const runs = files.flatMap(runsIn);
@@ -56,13 +78,18 @@ describe("workflow steps", () => {
     for (const { job, needed } of gated) {
       const condition = at(job, "if");
       expect(typeof condition === "string" && /\balways\(\)/.test(condition)).toBe(true);
-      const serialized = JSON.stringify(at(job, "steps"));
-      for (const dep of needed) {
-        expect(serialized).toContain(`needs.${dep}.result`);
-      }
-      expect(serialized).toContain("success");
+      expect(typeof condition === "string" && /\bfalse\b/.test(condition)).toBe(false);
+      const steps = at(job, "steps");
+      expect(Array.isArray(steps) && steps.some((step) => verifiesAllNeeded(step, needed))).toBe(
+        true,
+      );
     }
-    expect(gated.map(({ id }) => id)).toContain(".github/workflows/checks.yml:model");
+    expect(gated.map(({ id }) => id)).toEqual(
+      expect.arrayContaining([
+        ".github/workflows/checks.yml:model",
+        ".github/workflows/checks.yml:scorecard",
+      ]),
+    );
   });
 
   it("keeps the model-shard matrix in sync with MODEL_GROUPS", () => {
