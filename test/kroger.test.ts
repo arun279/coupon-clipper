@@ -397,22 +397,26 @@ describe("selectCoupons", () => {
     boostOnly: fc.boolean(),
   });
 
-  it("keeps unique eligible coupons in input order and counts only addable unclipped Boost skips", () => {
+  const firstOccurrences = (coupons: readonly Coupon[]): readonly Coupon[] =>
+    coupons.filter((item, index) => coupons.findIndex((other) => other.id === item.id) === index);
+
+  it("selects every first-seen addable unclipped non-Boost coupon in order and counts addable unclipped Boost skips", () => {
     fc.assert(
       fc.property(fc.array(couponArb, { maxLength: 20 }), (coupons) => {
         const { eligible, boostSkipped } = selectCoupons(coupons);
         const ids = eligible.map((item) => item.id);
         expect(new Set(ids).size).toBe(ids.length);
-        for (const item of eligible) {
-          expect(item.addedToCard).toBe(false);
-          expect(item.canBeAddedToCard).toBe(true);
-          expect(item.boostOnly).toBe(false);
-        }
         const positions = ids.map((id) => coupons.findIndex((item) => item.id === id));
         expect(positions).toEqual([...positions].sort((left, right) => left - right));
-        expect(eligible.length + boostSkipped).toBeLessThanOrEqual(
-          new Set(coupons.map((item) => item.id)).size,
+        const uniques = firstOccurrences(coupons);
+        const wanted = uniques.filter(
+          (item) => !item.addedToCard && item.canBeAddedToCard && !item.boostOnly,
         );
+        const skippedBoost = uniques.filter(
+          (item) => !item.addedToCard && item.canBeAddedToCard && item.boostOnly,
+        );
+        expect(eligible).toEqual(wanted);
+        expect(boostSkipped).toBe(skippedBoost.length);
       }),
     );
   });

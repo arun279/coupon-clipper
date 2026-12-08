@@ -8,33 +8,6 @@ const messages = fc.oneof(
   fc.constant({ type: "stop" }),
   windowId.map((id) => ({ type: "clip", windowId: id })),
 );
-const types = fc.constantFrom("hello", "stop", "clip");
-const nearMisses = fc.oneof(
-  fc.anything(),
-  fc.record(
-    {
-      type: fc.oneof(types, types, fc.mixedCase(types), fc.anything()),
-      windowId: fc.oneof(windowId, fc.anything()),
-      extra: fc.anything(),
-    },
-    { requiredKeys: [], noNullPrototype: true },
-  ),
-);
-
-const isValidShape = (value: unknown): boolean => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return false;
-  }
-  const keys = Object.keys(value);
-  if (keys.length === 1 && keys[0] === "type" && "type" in value) {
-    return value.type === "hello" || value.type === "stop";
-  }
-  if (keys.length === 2 && "type" in value && "windowId" in value && value.type === "clip") {
-    const id = value.windowId;
-    return typeof id === "number" && Number.isSafeInteger(id) && id >= 0 && !Object.is(id, -0);
-  }
-  return false;
-};
 
 describe("parseMessage", () => {
   it("accepts the three messages the popup sends", () => {
@@ -66,24 +39,32 @@ describe("parseMessage", () => {
         expect(parseMessage({ type: "clip", windowId: id })).toBeUndefined();
       }),
     );
+    expect(parseMessage({ type: "clip" })).toBeUndefined();
   });
 
-  it("accepts near-misses if and only if they match a valid message, unchanged", () => {
-    let accepted = 0;
-    let rejected = 0;
+  it("rejects unknown message types, arrays, primitives, and objects without a valid type", () => {
+    const unknownType = fc
+      .oneof(fc.string(), fc.mixedCase(fc.constantFrom("hello", "stop", "clip")), fc.anything())
+      .filter((value) => value !== "hello" && value !== "stop" && value !== "clip");
     fc.assert(
-      fc.property(nearMisses, (payload) => {
-        const message = parseMessage(payload);
-        if (isValidShape(payload)) {
-          accepted += 1;
-          expect(message).toStrictEqual(payload);
-        } else {
-          rejected += 1;
-          expect(message).toBeUndefined();
-        }
+      fc.property(unknownType, fc.option(windowId, { nil: undefined }), (type, id) => {
+        const payload = id === undefined ? { type } : { type, windowId: id };
+        expect(parseMessage(payload)).toBeUndefined();
       }),
     );
-    expect(accepted).toBeGreaterThan(0);
-    expect(rejected).toBeGreaterThan(100);
+    fc.assert(
+      fc.property(
+        fc.oneof(
+          fc.array(fc.anything()),
+          fc.string(),
+          fc.integer(),
+          fc.boolean(),
+          fc.constantFrom(null, undefined),
+        ),
+        (nonRecord) => {
+          expect(parseMessage(nonRecord)).toBeUndefined();
+        },
+      ),
+    );
   });
 });

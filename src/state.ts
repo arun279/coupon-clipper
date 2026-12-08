@@ -42,17 +42,15 @@ export interface Run {
   readonly progress: Progress | null;
 }
 
-export interface Sweep {
-  readonly pending: readonly string[];
-  readonly ready: readonly string[];
+export interface SweepBuckets {
+  readonly sweep: readonly string[];
+  readonly resweep: readonly string[];
 }
 
-export interface Stored {
+export interface Stored extends SweepBuckets {
   readonly schema: 1;
   readonly run: Run | null;
   readonly last: Result | null;
-  readonly sweep: readonly string[];
-  readonly resweep: readonly string[];
 }
 
 export interface Badge {
@@ -137,44 +135,45 @@ const readRun = (raw: unknown): Run | undefined => {
   return { mark, startedAt, clipAt, stop, outcome, progress };
 };
 
-const uniqueMarks = (marks: readonly unknown[]): string[] => {
+const takeNewestMarks = (
+  values: readonly unknown[],
+  limit: number,
+  excluded: ReadonlySet<string>,
+): string[] => {
   const kept: string[] = [];
-  for (const mark of marks.toReversed()) {
-    if (isMark(mark) && !kept.includes(mark)) {
-      kept.unshift(mark);
+  const seen = new Set(excluded);
+  for (let index = values.length - 1; index >= 0 && kept.length < limit; index -= 1) {
+    const value = values[index];
+    if (isMark(value) && !seen.has(value)) {
+      seen.add(value);
+      kept.unshift(value);
     }
   }
   return kept;
 };
 
-const boundSweep = (pending: readonly unknown[], ready: readonly unknown[]): Sweep => {
-  const cleanPending = uniqueMarks(pending).slice(-MAX_SWEEP);
-  const room = MAX_SWEEP - cleanPending.length;
-  const cleanReady =
-    room > 0
-      ? uniqueMarks(ready)
-          .filter((mark) => !cleanPending.includes(mark))
-          .slice(-room)
-      : [];
-  return { pending: cleanPending, ready: cleanReady };
+const boundSweep = (rawSweep: readonly unknown[], rawResweep: readonly unknown[]): SweepBuckets => {
+  const sweep = takeNewestMarks(rawSweep, MAX_SWEEP, new Set());
+  const resweep = takeNewestMarks(rawResweep, MAX_SWEEP - sweep.length, new Set(sweep));
+  return { sweep, resweep };
 };
 
 export const withSweep = (
   sweep: readonly string[],
   resweep: readonly string[],
   mark: string,
-): Sweep => boundSweep([...sweep, mark], resweep);
+): SweepBuckets => boundSweep([...sweep, mark], resweep);
 
 export const advanceSweep = (
   sweep: readonly string[],
   resweep: readonly string[],
-  sweptPending: readonly string[],
-  sweptReady: readonly string[],
-): Sweep => {
-  const remainingPending = sweep.filter((mark) => !sweptPending.includes(mark));
-  const promoted = sweep.filter((mark) => sweptPending.includes(mark));
-  const remainingReady = resweep.filter((mark) => !sweptReady.includes(mark));
-  return boundSweep(remainingPending, [...remainingReady, ...promoted]);
+  sweptSweep: readonly string[],
+  sweptResweep: readonly string[],
+): SweepBuckets => {
+  const remainingSweep = sweep.filter((mark) => !sweptSweep.includes(mark));
+  const promoted = sweep.filter((mark) => sweptSweep.includes(mark));
+  const remainingResweep = resweep.filter((mark) => !sweptResweep.includes(mark));
+  return boundSweep(remainingSweep, [...remainingResweep, ...promoted]);
 };
 
 export const parseState = (raw: unknown): Stored => {
@@ -185,13 +184,11 @@ export const parseState = (raw: unknown): Stored => {
   const rawSweep: unknown[] = Array.isArray(raw.sweep) ? raw.sweep : [];
   const rawResweep: unknown[] = Array.isArray(raw.resweep) ? raw.resweep : [];
   const orphan = run === undefined ? at(raw.run, "mark") : undefined;
-  const bounded = boundSweep([...rawSweep, orphan], rawResweep);
   return {
     schema: 1,
     run: run ?? null,
     last: readResult(raw.last) ?? null,
-    sweep: bounded.pending,
-    resweep: bounded.ready,
+    ...boundSweep([...rawSweep, orphan], rawResweep),
   };
 };
 

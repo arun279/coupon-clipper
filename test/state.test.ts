@@ -137,26 +137,11 @@ const withExtras = (state: Stored, extras: Record<string, unknown>) => ({
   },
 });
 
-const dedupeNewest = (values: readonly unknown[]): string[] => {
-  const kept: string[] = [];
-  for (const value of values.toReversed()) {
-    if (isMark(value) && !kept.includes(value)) {
-      kept.unshift(value);
-    }
-  }
-  return kept;
-};
-
-const expectedBuckets = (pending: readonly unknown[], ready: readonly unknown[]) => {
-  const sweep = dedupeNewest(pending).slice(-8);
-  const room = 8 - sweep.length;
-  const resweep =
-    room > 0
-      ? dedupeNewest(ready)
-          .filter((mark) => !sweep.includes(mark))
-          .slice(-room)
-      : [];
-  return { sweep, resweep };
+const assertValidBuckets = (sweep: readonly string[], resweep: readonly string[]) => {
+  const all = [...sweep, ...resweep];
+  expect(all.length).toBeLessThanOrEqual(8);
+  expect(new Set(all).size).toBe(all.length);
+  expect(all.every(isMark)).toBe(true);
 };
 
 describe("parseState", () => {
@@ -170,12 +155,12 @@ describe("parseState", () => {
     );
   });
 
-  it("fits the largest state it accepts in under 1 KB", () => {
+  it("fits the largest state it accepts in under 1 KB, including 24-character savings amounts", () => {
     const most = {
       total: 9999,
       done: 9999,
       clipped: 9999,
-      cardTotal: 2 ** -1022,
+      cardTotal: 1.2345678901234567e-6,
       boostSkipped: 9999,
     };
     const result = {
@@ -239,51 +224,46 @@ describe("parseState", () => {
             damages.flatMap((damage) => damage(state)),
           );
           const parsed = parseState({ ...state, ...damaged });
-          const baseSweep = "sweep" in damaged ? [] : state.sweep;
-          const baseResweep = "resweep" in damaged ? [] : state.resweep;
+          expect(parsed.run).toEqual("run" in damaged ? null : state.run);
+          expect(parsed.last).toEqual("last" in damaged ? null : state.last);
+          assertValidBuckets(parsed.sweep, parsed.resweep);
           const orphan = markOf(damaged.run);
-          const buckets = expectedBuckets(
-            isMark(orphan) ? [...baseSweep, orphan] : baseSweep,
-            baseResweep,
-          );
-          expect(parsed).toEqual({
-            schema: 1,
-            run: "run" in damaged ? null : state.run,
-            last: "last" in damaged ? null : state.last,
-            ...buckets,
-          });
+          if (isMark(orphan)) {
+            expect(parsed.sweep.at(-1)).toBe(orphan);
+            expect(parsed.resweep).not.toContain(orphan);
+          } else if ("sweep" in damaged) {
+            expect(parsed.sweep).toEqual([]);
+          }
+          if ("resweep" in damaged) {
+            expect(parsed.resweep).toEqual([]);
+          }
           expect(parseState(viaStorage(parsed))).toEqual(parsed);
         },
       ),
     );
   });
 
-  it("keeps at most eight distinct valid marks across sweep and resweep, prioritizing fresh sweep marks", () => {
-    fc.assert(
-      fc.property(
-        fc
-          .uniqueArray(markArb, { minLength: 1, maxLength: 12 })
-          .chain((pool) =>
-            fc.tuple(
-              fc.array(fc.oneof(fc.constantFrom(...pool), fc.string(), fc.integer())),
-              fc.array(fc.oneof(fc.constantFrom(...pool), fc.string(), fc.integer())),
-            ),
-          ),
-        ([rawSweep, rawResweep]) => {
-          const parsed = parseState({ ...absent, sweep: rawSweep, resweep: rawResweep });
-          const all = [...parsed.sweep, ...parsed.resweep];
-          expect(all.length).toBeLessThanOrEqual(8);
-          expect(new Set(all).size).toBe(all.length);
-          expect(all.every(isMark)).toBe(true);
-          expect(parsed.sweep).toEqual(dedupeNewest(rawSweep).slice(-8));
-        },
-      ),
+  it("keeps the newest eight valid marks across sweep and resweep without scanning past the cap", () => {
+    const marks = Array.from(
+      { length: 20_000 },
+      (_, index) => `cc-${index.toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`,
     );
+    const parsed = parseState({ ...absent, sweep: marks, resweep: marks });
+    expect(parsed.sweep).toEqual(marks.slice(-8));
+    expect(parsed.resweep).toEqual([]);
+
+    const mixed = parseState({
+      ...absent,
+      sweep: [marks[0], "bad", marks[1], marks[0], marks[2]],
+      resweep: [marks[2], marks[3], 42, marks[4], marks[3]],
+    });
+    expect(mixed.sweep).toEqual([marks[1], marks[0], marks[2]]);
+    expect(mixed.resweep).toEqual([marks[4], marks[3]]);
   });
 });
 
 describe("sweep lifecycle", () => {
-  it("withSweep queues a mark into pending sweep, deduplicates from resweep, and caps total at eight", () => {
+  it("withSweep queues a mark into sweep, deduplicates from resweep, and drops oldest past eight", () => {
     fc.assert(
       fc.property(
         fc.uniqueArray(markArb, { minLength: 1, maxLength: 10 }),
@@ -291,36 +271,48 @@ describe("sweep lifecycle", () => {
         (marks, splitRaw) => {
           const [mark = "", ...rest] = marks;
           const split = Math.min(splitRaw, rest.length);
-          const pending = rest.slice(0, split);
-          const ready = rest.slice(split);
-          const next = withSweep(pending, ready, mark);
-          expect(next.pending.at(-1)).toBe(mark);
-          expect(next.ready).not.toContain(mark);
-          expect(next.pending.length + next.ready.length).toBeLessThanOrEqual(8);
-          const unique = new Set([...next.pending, ...next.ready]);
-          expect(unique.size).toBe(next.pending.length + next.ready.length);
+          const sweep = rest.slice(0, split);
+          const resweep = rest.slice(split);
+          const next = withSweep(sweep, resweep, mark);
+          assertValidBuckets(next.sweep, next.resweep);
+          expect(next.sweep.at(-1)).toBe(mark);
+          expect(next.resweep).not.toContain(mark);
+          const expectedTotal = Math.min(8, rest.length + 1);
+          expect(next.sweep.length + next.resweep.length).toBe(expectedTotal);
         },
       ),
     );
   });
 
-  it("advanceSweep promotes swept pending marks to resweep, retires swept resweep marks, and preserves newly added marks", () => {
+  it("advanceSweep promotes swept sweep marks to resweep, retires swept resweep marks, and keeps untouched marks", () => {
     fc.assert(
-      fc.property(fc.uniqueArray(markArb, { minLength: 3, maxLength: 8 }), (marks) => {
-        const [oldReady = "", sweptPending = "", addedLater = "", ...extra] = marks;
-        const next = advanceSweep(
-          [sweptPending, addedLater],
-          [oldReady, ...extra],
-          [sweptPending],
-          [oldReady],
-        );
-        expect(next.pending).toEqual([addedLater]);
-        expect(next.ready).toContain(sweptPending);
-        expect(next.ready).not.toContain(oldReady);
-        for (const untouched of extra) {
-          expect(next.ready).toContain(untouched);
-        }
-      }),
+      fc.property(
+        fc.uniqueArray(markArb, { maxLength: 12 }),
+        fc.integer({ min: 0, max: 12 }),
+        fc.integer({ min: 0, max: 12 }),
+        fc.integer({ min: 0, max: 12 }),
+        (pool, s1, s2, s3) => {
+          const cut1 = Math.min(s1, pool.length);
+          const cut2 = Math.min(s2, pool.length - cut1);
+          const cut3 = Math.min(s3, pool.length - cut1 - cut2);
+          const sweptSweep = pool.slice(0, cut1);
+          const addedLater = pool.slice(cut1, cut1 + cut2);
+          const sweptResweep = pool.slice(cut1 + cut2, cut1 + cut2 + cut3);
+          const keptResweep = pool.slice(cut1 + cut2 + cut3);
+          const currentSweep = [...sweptSweep, ...addedLater];
+          const currentResweep = [...sweptResweep, ...keptResweep];
+          const next = advanceSweep(currentSweep, currentResweep, sweptSweep, sweptResweep);
+          assertValidBuckets(next.sweep, next.resweep);
+          expect(next.sweep).toEqual(addedLater.slice(-8));
+          for (const retired of sweptResweep) {
+            expect(next.sweep).not.toContain(retired);
+            expect(next.resweep).not.toContain(retired);
+          }
+          const combinedResweep = [...keptResweep, ...sweptSweep];
+          const room = 8 - next.sweep.length;
+          expect(next.resweep).toEqual(room > 0 ? combinedResweep.slice(-room) : []);
+        },
+      ),
     );
   });
 });

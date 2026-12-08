@@ -16,7 +16,7 @@ export interface Reply {
   body: string;
 }
 
-type ReplyHalt =
+type Halt =
   | { kind: "signedOut" }
   | { kind: "blocked"; retryAfter: string | null }
   | { kind: "failing" }
@@ -37,17 +37,17 @@ interface Totals {
 export type ContextReply =
   | { kind: "context"; headers: StoreHeaders }
   | { kind: "noContext" }
-  | ReplyHalt;
+  | Halt;
 
 export type ListReply =
   | { kind: "page"; coupons: Coupon[]; hasMore: boolean; totals: Totals }
-  | ReplyHalt;
+  | Halt;
 
-export type TotalsReply = { kind: "totals"; totals: Totals } | ReplyHalt;
+export type TotalsReply = { kind: "totals"; totals: Totals } | Halt;
 
 export type ClipReply =
   | { kind: "clipped" | "alreadyClipped" | "unavailable" | "refused" | "cardFull" }
-  | ReplyHalt;
+  | Halt;
 
 const PAGE_SIZE = 1000;
 const PREFERENCES_PATH = "/atlas/v1/modality/preferences?filter.restrictLafToFc=false";
@@ -113,7 +113,7 @@ const parseJson = ({ contentType, body }: Reply): unknown => {
   }
 };
 
-type Screened = { kind: "json"; status: number; json: unknown } | ReplyHalt;
+type Screened = { kind: "json"; status: number; json: unknown } | Halt;
 
 const screen = (reply: Reply): Screened => {
   const { status, retryAfter } = reply;

@@ -4,6 +4,7 @@ rules:
     severity: ERROR
     message: Strings must never become code. Pass a function instead.
     pattern-either:
+      - pattern: window.eval(...)
       - pattern: Function(...)
       - pattern: setTimeout("...", ...)
       - pattern: setInterval("...", ...)
