@@ -8,6 +8,7 @@
     "jq",
     "osv-scanner",
     "opengrep",
+    "shellcheck",
     "shfmt",
     "zizmor"
   ],

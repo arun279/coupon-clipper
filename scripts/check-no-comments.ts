@@ -80,6 +80,7 @@ const counters: Record<string, CountComments> = {
   ".tla": tlaComments,
   ".cfg": cfgComments,
   ".gitignore": (source) => source.split("\n").filter((line) => line.startsWith("#")).length,
+  ".shellcheckrc": (source) => source.split("\n").filter((line) => line.includes("#")).length,
 };
 
 const markdown = new Set([".md", ".mdx", ".markdown"]);
