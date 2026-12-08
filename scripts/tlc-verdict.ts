@@ -7,7 +7,7 @@ const specLine = /^SPECIFICATION ([A-Za-z]\w*)$/;
 const numericLine = /^([A-Za-z]\w*) = (\d+)$/;
 const disabledLine = /^DisabledScenarios = \{([^}]*)\}$/;
 const quotedScenario = /^"([A-Za-z]\w*)"$/;
-const identifierLine = /^[A-Za-z]\w*$/;
+const checkNameLine = /^[A-Z](?=.*[a-z])[A-Za-z0-9_]*$/;
 const javaVersion = /version "(\d+)(?:\.|")/;
 const livenessOperator = /~>|(?<!<)<>(?!>)/;
 const topLevelDef = /^([A-Za-z]\w*)\s*==/;
@@ -145,7 +145,7 @@ const applyConfigLine = (state: ConfigBuilder, line: string): boolean => {
   }
   if (
     (state.section === "INVARIANTS" || state.section === "PROPERTIES") &&
-    identifierLine.test(line)
+    checkNameLine.test(line)
   ) {
     (state.section === "INVARIANTS" ? state.invariants : state.properties).push(line);
     return true;
@@ -191,7 +191,10 @@ const bindsInFlightCap = (summary: ConfigSummary): boolean =>
   summary.numbers.Coupons > summary.numbers.MaxInFlight;
 
 export const subsumes = (design: ConfigSummary, mutant: ConfigSummary, target: string): boolean => {
-  if (!design.checks.has(target)) {
+  const sameSection = mutant.invariants.includes(target)
+    ? design.invariants.includes(target)
+    : mutant.properties.includes(target) && design.properties.includes(target);
+  if (!sameSection) {
     return false;
   }
   if (target === "HealthyWorkerAnswers" && design.spec !== "HealthySpec") {
@@ -234,9 +237,13 @@ export const parseJavaMajor = (versionOutput: string): number | undefined => {
   return match === null ? undefined : Number(match[1]);
 };
 
-export const verdictOf = (output: string, properties: readonly string[]): readonly string[] => {
-  if (output.includes("Model checking completed. No error has been found.")) {
-    return ["pass"];
+export const verdictOf = (
+  output: string,
+  properties: readonly string[],
+  exitCode: number | null,
+): readonly string[] => {
+  if (exitCode === 0) {
+    return output.includes("Model checking completed. No error has been found.") ? ["pass"] : [];
   }
   if (output.includes("Error: Temporal properties were violated.")) {
     return properties.length === 1 ? [...properties] : [];

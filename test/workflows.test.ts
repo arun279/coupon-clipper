@@ -21,17 +21,21 @@ const ALLOWED_JOB_KEYS = new Set([
 ]);
 const ALLOWED_WORKFLOW_STEP_KEYS = new Set(["uses", "with", "run", "env", "id", "if"]);
 const ALLOWED_ACTION_STEP_KEYS = new Set([...ALLOWED_WORKFLOW_STEP_KEYS, "shell"]);
-const FORBIDDEN_ENV_KEYS = new Set(["BASH_ENV", "ENV", "PATH"]);
 
-const ALLOWED_STEP_IFS = new Map<string, string>([
-  ["gates:metrics", expr("!cancelled()")],
+const ALLOWED_NON_AGGREGATOR_STEP_IFS = new Map<string, string>([
+  ["gates:node scripts/emit-metrics.ts coverage", expr("!cancelled()")],
   ["gates:pnpm fuzz", "github.event_name == 'push'"],
-  ["mutation:metrics", expr("!cancelled()")],
-  [
-    'scorecard:scripts/post-scorecard.sh "$REPO" "$PR" "$RUNNER_TEMP/scorecard.md"',
-    "github.event.pull_request.head.repo.full_name == github.repository",
-  ],
+  ["mutation:node scripts/emit-metrics.ts mutation", expr("!cancelled()")],
 ]);
+
+const ALLOWED_NON_AGGREGATOR_STEP_ENVS = new Map<string, Record<string, string>>([
+  ["model-shard:pnpm model", { MODEL_GROUP: expr("matrix.group") }],
+]);
+
+const EXPECTED_MODEL_SHARD_STRATEGY = {
+  "fail-fast": false,
+  matrix: { group: [...MODEL_GROUPS] },
+};
 
 const EXPECTED_MODEL_JOB = {
   "runs-on": "ubuntu-24.04",
@@ -113,22 +117,11 @@ const runsIn = (path: string): string[] => {
     .flatMap((step) => (typeof step.run === "string" ? [step.run] : []));
 };
 
-const assertSafeEnv = (env: unknown) => {
-  if (!isObject(env)) {
-    return;
-  }
-  for (const key of Object.keys(env)) {
-    expect(FORBIDDEN_ENV_KEYS.has(key)).toBe(false);
-  }
-};
-
-const assertWorkflowStep = (jobName: string, step: Record<string, unknown>) => {
+const assertNonAggregatorStep = (jobName: string, step: Record<string, unknown>) => {
   expect(Object.keys(step).filter((key) => !ALLOWED_WORKFLOW_STEP_KEYS.has(key))).toEqual([]);
-  assertSafeEnv(step.env);
-  if (step.if !== undefined) {
-    const stepKey = `${jobName}:${typeof step.id === "string" ? step.id : String(step.run)}`;
-    expect(step.if).toBe(ALLOWED_STEP_IFS.get(stepKey));
-  }
+  const runKey = `${jobName}:${typeof step.run === "string" ? step.run : ""}`;
+  expect(step.if).toBe(ALLOWED_NON_AGGREGATOR_STEP_IFS.get(runKey));
+  expect(step.env).toEqual(ALLOWED_NON_AGGREGATOR_STEP_ENVS.get(runKey));
 };
 
 const assertWorkflowJob = (name: string, job: unknown): boolean => {
@@ -137,22 +130,28 @@ const assertWorkflowJob = (name: string, job: unknown): boolean => {
     return false;
   }
   expect(Object.keys(job).filter((key) => !ALLOWED_JOB_KEYS.has(key))).toEqual([]);
-  if (job.needs === undefined) {
-    expect(job.if).toBeUndefined();
+  if (name === "model-shard") {
+    expect(job.strategy).toEqual(EXPECTED_MODEL_SHARD_STRATEGY);
+  } else {
+    expect(job.strategy).toBeUndefined();
   }
+  if (job.needs !== undefined) {
+    return true;
+  }
+  expect(job.if).toBeUndefined();
   for (const step of stepsOf(job.steps)) {
-    assertWorkflowStep(name, step);
+    assertNonAggregatorStep(name, step);
   }
-  return job.needs !== undefined;
+  return false;
 };
 
 const assertActionStep = (step: Record<string, unknown>, index: number) => {
   expect(Object.keys(step).filter((key) => !ALLOWED_ACTION_STEP_KEYS.has(key))).toEqual([]);
-  assertSafeEnv(step.env);
   if (step.shell !== undefined) {
     expect(step.shell).toBe("bash");
   }
   expect(step.if).toBe(index >= 3 ? "inputs.tools != ''" : undefined);
+  expect(step.env).toEqual(index === 4 ? { TOOLS: expr("inputs.tools") } : undefined);
 };
 
 describe("workflow steps", () => {
@@ -163,8 +162,10 @@ describe("workflow steps", () => {
     expect(runs.filter((run) => /[\n;|&]/.test(shellOf(run)))).toEqual([]);
   });
 
-  it("enforces an explicit key, condition, and env allow-list across all workflows and actions", () => {
+  it("enforces an exact allow-list of keys, conditions, env maps, strategy, and aggregator jobs", () => {
     expect(workflowFiles).toEqual([".github/workflows/checks.yml"]);
+    expect(readdirSync(".github/actions")).toEqual(["setup"]);
+
     const checks: unknown = parse(readFileSync(".github/workflows/checks.yml", "utf8"));
     expect(isObject(checks)).toBe(true);
     if (!isObject(checks)) {
@@ -190,11 +191,5 @@ describe("workflow steps", () => {
     const actionSteps = stepsOf(at(action, "runs", "steps"));
     expect(actionSteps).toHaveLength(5);
     actionSteps.forEach(assertActionStep);
-  });
-
-  it("keeps the model-shard matrix in sync with MODEL_GROUPS", () => {
-    const checks: unknown = parse(readFileSync(".github/workflows/checks.yml", "utf8"));
-    const matrixGroups = at(checks, "jobs", "model-shard", "strategy", "matrix", "group");
-    expect(matrixGroups).toEqual([...MODEL_GROUPS]);
   });
 });

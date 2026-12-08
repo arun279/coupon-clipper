@@ -163,8 +163,8 @@ const readConfigs = (
 const singleDesignProblems = (name: string, expected: string, summary: ConfigSummary): string[] => [
   ...(expected === "pass" ? [] : [`${name} must expect "pass", got "${expected}"`]),
   ...[...STRUCTURAL_INVARIANTS]
-    .filter((required) => !summary.checks.has(required))
-    .map((required) => `${name} is missing structural invariant ${required}`),
+    .filter((required) => !summary.invariants.includes(required))
+    .map((required) => `${name} is missing structural invariant ${required} in INVARIANTS`),
 ];
 
 const designManifestProblems = (
@@ -331,7 +331,7 @@ const runTlc = (run: TlcRun): boolean => {
     run.moduleFile,
   ];
   const started = Date.now();
-  const { stdout, stderr } = spawnSync(java, args, {
+  const { status, stdout, stderr } = spawnSync(java, args, {
     cwd: scratch,
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
@@ -340,7 +340,7 @@ const runTlc = (run: TlcRun): boolean => {
   if (run.measureCoverage) {
     mergeHits(stdout);
   }
-  const verdict = verdictOf(stdout, parseConfig(run.cfgText)?.properties ?? []);
+  const verdict = verdictOf(stdout, parseConfig(run.cfgText)?.properties ?? [], status);
   const ok = meets(run.expected, verdict);
   const seconds = Math.round((Date.now() - started) / 1000);
   process.stdout.write(

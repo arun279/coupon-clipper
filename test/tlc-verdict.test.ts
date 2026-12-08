@@ -160,6 +160,8 @@ describe("parseConfig", () => {
       valid.replace("    TypeOK\n    RefusalIsShown\n    BoundedInFlight", ""),
       "SPECIFICATION Spec\nStrayLine\nCONSTANTS\n",
       valid.replace("    TypeOK", "    TypeOK = TRUE"),
+      `${valid}\n    CONSTRAINT`,
+      `${valid}\n    PROPERTY`,
     ];
     for (const cfg of badConfigs) {
       expect(parseConfig(cfg)).toBeUndefined();
@@ -186,6 +188,20 @@ describe("subsumes", () => {
     );
     expect(subsumes(design, mutant, "RefusalIsShown")).toBe(true);
     expect(subsumes(design, mutant, "OneRunTab")).toBe(false);
+
+    const movedToProperties = mustParse(
+      makeCfg({}, ["UserTabs"], ["RefusalIsShown"]).replace("    RefusalIsShown\n", ""),
+    );
+    expect(subsumes(movedToProperties, mutant, "RefusalIsShown")).toBe(false);
+    const propMutant = mustParse(makeCfg({}, ["UserTabs"], ["NoAutomaticRun"]));
+    const propAsInvariant = mustParse(
+      makeCfg({}, ["UserTabs"]).replace(
+        "    BoundedInFlight",
+        "    BoundedInFlight\n    NoAutomaticRun",
+      ),
+    );
+    expect(subsumes(propAsInvariant, propMutant, "NoAutomaticRun")).toBe(false);
+    expect(subsumes(propMutant, propMutant, "NoAutomaticRun")).toBe(true);
 
     for (const bound of [
       "Coupons",
@@ -252,22 +268,28 @@ describe("livenessNamesOf, definedPropertiesOf, and parseJavaMajor", () => {
 });
 
 describe("verdictOf and meets", () => {
-  it("reports pass on clean completion and extracts violated invariants or action properties", () => {
-    expect(verdictOf("Model checking completed. No error has been found.", [])).toEqual(["pass"]);
-    expect(verdictOf("Error: Invariant NoTabOutlivesRun is violated.", [])).toEqual([
+  it("reports pass only on exit code 0 with clean completion and extracts violations on non-zero exit", () => {
+    expect(verdictOf("Model checking completed. No error has been found.", [], 0)).toEqual([
+      "pass",
+    ]);
+    expect(verdictOf("Model checking completed. No error has been found.", [], 12)).toEqual([]);
+    expect(verdictOf("Error: Invariant NoTabOutlivesRun is violated.", [], 0)).toEqual([]);
+    expect(verdictOf("Error: Invariant NoTabOutlivesRun is violated.", [], 12)).toEqual([
       "NoTabOutlivesRun",
     ]);
-    expect(verdictOf("Error: Action property NoAutomaticRun is violated.", [])).toEqual([
+    expect(verdictOf("Error: Action property NoAutomaticRun is violated.", [], 12)).toEqual([
       "NoAutomaticRun",
     ]);
-    expect(verdictOf("Error: Syntax error before line 1.", [])).toEqual([]);
+    expect(verdictOf("Error: Syntax error before line 1.", [], 1)).toEqual([]);
+    expect(verdictOf("Model checking completed. No error has been found.", [], null)).toEqual([]);
   });
 
-  it("attributes generic temporal failure only when the config declares exactly one property", () => {
+  it("attributes generic temporal failure only when exit is non-zero and the config declares one property", () => {
     const generic = "Error: Temporal properties were violated.";
-    expect(verdictOf(generic, ["EveryRunEnds"])).toEqual(["EveryRunEnds"]);
-    expect(verdictOf(generic, ["EveryRunEnds", "GoesQuiet"])).toEqual([]);
-    expect(verdictOf(generic, [])).toEqual([]);
+    expect(verdictOf(generic, ["EveryRunEnds"], 12)).toEqual(["EveryRunEnds"]);
+    expect(verdictOf(generic, ["EveryRunEnds"], 0)).toEqual([]);
+    expect(verdictOf(generic, ["EveryRunEnds", "GoesQuiet"], 12)).toEqual([]);
+    expect(verdictOf(generic, [], 12)).toEqual([]);
   });
 
   it("matches violated invariant and action property names unambiguously", () => {
@@ -278,7 +300,7 @@ describe("verdictOf and meets", () => {
         identifier,
         identifier,
         (kind, violated, other) => {
-          const verdict = verdictOf(`Error: ${kind} ${violated} is violated.`, []);
+          const verdict = verdictOf(`Error: ${kind} ${violated} is violated.`, [], 12);
           expect(meets(violated, verdict)).toBe(true);
           expect(meets(other, verdict)).toBe(other === violated);
           expect(meets("pass", verdict)).toBe(false);
