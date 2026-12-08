@@ -29,9 +29,25 @@ import {
   unfiredFromCoverage,
   verdictOf,
 } from "./tlc-verdict.ts";
+import {
+  buildTraceConfig,
+  corruptTraceDropRecord,
+  corruptTraceHideBlocked,
+  countTracesInModule,
+  missingWitnessOutcomes,
+  parseWitnesses,
+  renderTraceDataModule,
+} from "./trace-format.ts";
 
 const TOOLS_MANIFEST = ".github/actions/setup/tools.json";
-const TLA_MODULES = ["Types.tla", "Clipper.tla", "Mutants.tla"];
+const TLA_MODULES = [
+  "Types.tla",
+  "Clipper.tla",
+  "Mutants.tla",
+  "TraceData.tla",
+  "TraceClipper.tla",
+];
+const WITNESS_FIXTURE = "test/fixtures/tlc-witnesses.json";
 const STRUCTURAL_INVARIANTS = new Set(["TypeOK", "OpenHasFreeTab"]);
 const DEFINED_IN_TYPES = new Set(["TypeOK"]);
 const POPUP_LIVENESS = new Set(["DesignPopupLiveness", "DesignHealthyWorker"]);
@@ -305,12 +321,16 @@ type TlcRun = {
   expected: string;
   finalLivenessOnly: boolean;
   measureCoverage: boolean;
+  traceDataOverride?: string;
 };
 
 const runTlc = (run: TlcRun): boolean => {
   const scratch = mkdtempSync(join(tmpdir(), "tlc-"));
   for (const file of TLA_MODULES) {
     copyFileSync(join("model", file), join(scratch, file));
+  }
+  if (run.traceDataOverride !== undefined) {
+    writeFileSync(join(scratch, "TraceData.tla"), run.traceDataOverride);
   }
   writeFileSync(join(scratch, `${run.cfgName}.cfg`), run.cfgText);
   const args = [
@@ -423,6 +443,75 @@ const matchesGroup = (group: string, config: string): boolean => {
   return hasLiveness && (group === "liveness-popup") === POPUP_LIVENESS.has(config);
 };
 
+const runTraceDriftGate = (): boolean => {
+  const traceCount = countTracesInModule(readFileSync("model/TraceData.tla", "utf8"));
+  if (traceCount === 0) {
+    process.stderr.write("FAIL trace drift: model/TraceData.tla has zero traces\n");
+    return false;
+  }
+  const codeTracesOk = Array.from({ length: traceCount }, (_, index) =>
+    runTlc({
+      label: `TraceData[${String(index + 1)}]`,
+      moduleFile: "TraceClipper.tla",
+      cfgName: `TraceData_${String(index + 1)}`,
+      cfgText: buildTraceConfig(index + 1, 3, 2, 3),
+      expected: "TraceNotAccepted",
+      finalLivenessOnly: true,
+      measureCoverage: false,
+    }),
+  ).every(Boolean);
+
+  const witnesses = parseWitnesses(JSON.parse(readFileSync(WITNESS_FIXTURE, "utf8")));
+  if (witnesses === undefined) {
+    process.stderr.write(`FAIL witness drift: ${WITNESS_FIXTURE} failed schema validation\n`);
+    return false;
+  }
+  const missing = missingWitnessOutcomes(witnesses);
+  if (missing.length > 0) {
+    process.stderr.write(`FAIL witness drift: missing outcomes ${missing.join(", ")}\n`);
+    return false;
+  }
+  const witnessModule = renderTraceDataModule(witnesses);
+  const witnessesOk = witnesses
+    .map((witness, index) =>
+      runTlc({
+        label: `Witness(${witness.name})`,
+        moduleFile: "TraceClipper.tla",
+        cfgName: `Witness_${String(index + 1)}`,
+        cfgText: buildTraceConfig(index + 1, witness.coupons, 1, 2),
+        expected: "TraceNotAccepted",
+        finalLivenessOnly: true,
+        measureCoverage: false,
+        traceDataOverride: witnessModule,
+      }),
+    )
+    .every(Boolean);
+
+  const blockedWitness = witnesses.find((w) => w.outcome === "blocked");
+  const doneWitness = witnesses.find((w) => w.outcome === "done");
+  if (blockedWitness === undefined || doneWitness === undefined) {
+    return false;
+  }
+  const corrupt = [corruptTraceHideBlocked(blockedWitness), corruptTraceDropRecord(doneWitness)];
+  const corruptModule = renderTraceDataModule(corrupt);
+  const controlsOk = corrupt
+    .map((trace, index) =>
+      runTlc({
+        label: `TraceControl(${trace.name})`,
+        moduleFile: "TraceClipper.tla",
+        cfgName: `TraceControl_${String(index + 1)}`,
+        cfgText: buildTraceConfig(index + 1, 1, 1, 2),
+        expected: "pass",
+        finalLivenessOnly: true,
+        measureCoverage: false,
+        traceDataOverride: corruptModule,
+      }),
+    )
+    .every(Boolean);
+
+  return codeTracesOk && witnessesOk && controlsOk;
+};
+
 const runSuite = (
   entries: Record<string, string>,
   selected: readonly string[],
@@ -445,7 +534,7 @@ const runSuite = (
     return configsOk && runControls(entries, []);
   }
   if (group === "safety" || (group === undefined && selected.length === 0)) {
-    return checkActionCoverage() && configsOk;
+    return checkActionCoverage() && configsOk && runTraceDriftGate();
   }
   return configsOk;
 };

@@ -1,10 +1,11 @@
 import fc from "fast-check";
-import { describe, expect, it } from "vitest";
-import { carriesMark, isMark, newMark, place, signinUrl } from "../src/marks.ts";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import { carriesMark, isMark, type Mark, newMark, place, signinUrl } from "../src/marks.ts";
+import { toMark } from "./brands.ts";
 
 const KROGER = "https://www.kroger.com";
-const mark = fc.uuid({ version: 4 }).map((id) => `cc-${id}`);
-const marks = fc.uniqueArray(fc.oneof(mark, fc.constant("")), { maxLength: 6 });
+const mark = fc.uuid({ version: 4 }).map((id) => toMark(`cc-${id}`));
+const marks = fc.uniqueArray(mark, { maxLength: 6 });
 const query = fc.option(
   fc.webQueryParameters().filter((value) => value.length > 0),
   { nil: "" },
@@ -42,10 +43,12 @@ const changed = (value: string) =>
   );
 
 describe("marks", () => {
-  it("are made fresh and well formed", () => {
-    const made = Array.from({ length: 50 }, newMark);
+  it("are made fresh, well formed, and nominally branded", () => {
+    const made = Array.from({ length: 50 }, () => newMark());
     expect(made.every(isMark)).toBe(true);
     expect(new Set(made).size).toBe(made.length);
+    expect(() => newMark(() => "not-a-uuid")).toThrow("invalid mark format");
+    expectTypeOf<string>().not.toExtend<Mark>();
   });
 
   it("stop being marks after any single edit", () => {
@@ -90,7 +93,7 @@ describe("marks", () => {
   });
 
   it("send sign-in to the address Kroger was measured to redirect from", () => {
-    expect(signinUrl("cc-00000000-0000-4000-8000-000000000000")).toBe(
+    expect(signinUrl(toMark("cc-00000000-0000-4000-8000-000000000000"))).toBe(
       "https://www.kroger.com/signin?redirectUrl=%2Fsavings%2Fcl%2Fcoupons%2F%23cc-00000000-0000-4000-8000-000000000000",
     );
   });
@@ -125,11 +128,11 @@ describe("carriesMark", () => {
     );
   });
 
-  it("never matches an ordinary Kroger page, an absent address, or an empty mark", () => {
+  it("never matches an ordinary Kroger page or an absent address", () => {
     fc.assert(
       fc.property(fc.webPath(), marks, (path, listed) => {
-        expect(carriesMark(`${KROGER}${path}`, [...listed, ""])).toBe(false);
-        expect(carriesMark(undefined, [...listed, ""])).toBe(false);
+        expect(carriesMark(`${KROGER}${path}`, listed)).toBe(false);
+        expect(carriesMark(undefined, listed)).toBe(false);
       }),
     );
   });

@@ -1,6 +1,11 @@
 import type { Reply, Request } from "./kroger.ts";
 import { at, isWhole } from "./shape.ts";
 
+declare const tabIdBrand: unique symbol;
+export type TabId = number & { readonly [tabIdBrand]: "TabId" };
+
+export const isTabId = (value: unknown): value is TabId => isWhole(value);
+
 type FailureCause = "tabGone" | "frozenOrTimedOut" | "network" | "offPage" | "badShape";
 
 export type PageResult =
@@ -25,7 +30,7 @@ export interface TabState {
 }
 
 interface FetchInjection {
-  target: { tabId: number; frameIds: number[] };
+  target: { tabId: TabId; frameIds: number[] };
   world: "ISOLATED";
   injectImmediately: true;
   func: typeof fetchInPage;
@@ -33,7 +38,7 @@ interface FetchInjection {
 }
 
 interface ProbeInjection {
-  target: { tabId: number; frameIds: number[] };
+  target: { tabId: TabId; frameIds: number[] };
   world: "ISOLATED";
   injectImmediately: true;
   func: typeof probeHref;
@@ -44,7 +49,7 @@ export interface Browser {
     executeScript(injection: FetchInjection): Promise<unknown>;
     executeScript(injection: ProbeInjection): Promise<unknown>;
   };
-  tabs: { get(tabId: number): Promise<TabState> };
+  tabs: { get(tabId: TabId): Promise<TabState> };
 }
 
 const REQUEST_DEADLINE_MS = 30_000;
@@ -148,7 +153,7 @@ const toExchange = (results: unknown): Exchange => {
   return pageFailures.get(tag) ?? failed("badShape");
 };
 
-const causeOf = async (browser: Browser, tabId: number): Promise<FailureCause> => {
+const causeOf = async (browser: Browser, tabId: TabId): Promise<FailureCause> => {
   try {
     const tab = await browser.tabs.get(tabId);
     if (tab.frozen === true || tab.discarded === true) {
@@ -174,7 +179,7 @@ const withDeadline = async <T>(work: Promise<T>, fallback: T): Promise<T> => {
   }
 };
 
-const injectFetch = async (browser: Browser, tabId: number, request: Request) =>
+const injectFetch = async (browser: Browser, tabId: TabId, request: Request) =>
   browser.scripting.executeScript({
     target: { tabId, frameIds: [0] },
     world: "ISOLATED",
@@ -183,13 +188,13 @@ const injectFetch = async (browser: Browser, tabId: number, request: Request) =>
     args: [request],
   });
 
-const exchange = (browser: Browser, tabId: number, request: Request): Promise<Exchange> =>
+const exchange = (browser: Browser, tabId: TabId, request: Request): Promise<Exchange> =>
   injectFetch(browser, tabId, request).then(toExchange, () => causeOf(browser, tabId).then(failed));
 
-export const send = (browser: Browser, tabId: number, request: Request): Promise<Exchange> =>
+export const send = (browser: Browser, tabId: TabId, request: Request): Promise<Exchange> =>
   withDeadline(exchange(browser, tabId, request), failed("frozenOrTimedOut"));
 
-const injectProbe = async (browser: Browser, tabId: number) =>
+const injectProbe = async (browser: Browser, tabId: TabId) =>
   browser.scripting.executeScript({
     target: { tabId, frameIds: [0] },
     world: "ISOLATED",
@@ -197,7 +202,7 @@ const injectProbe = async (browser: Browser, tabId: number) =>
     func: probeHref,
   });
 
-export const probeTab = (browser: Browser, tabId: number): Promise<ProbeResult> => {
+export const probeTab = (browser: Browser, tabId: TabId): Promise<ProbeResult> => {
   const work = injectProbe(browser, tabId).then(
     (results): ProbeResult => {
       const url = singleResult(results);

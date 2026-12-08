@@ -30,6 +30,8 @@ export default defineConfig({
         "scripts/comment-counters.ts",
         "scripts/tlc-verdict.ts",
         "scripts/scorecard.ts",
+        "scripts/architecture.ts",
+        "scripts/trace-format.ts",
       ],
       thresholds: { perFile: true, ...fullCoverage },
     },

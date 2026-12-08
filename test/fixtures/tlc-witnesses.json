@@ -1,0 +1,4075 @@
+[
+  {
+    "name": "witness_done",
+    "outcome": "done",
+    "coupons": 1,
+    "steps": [
+      {
+        "action": "WakeWorker",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileGet",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "RetryPress",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "HandleClip",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverRecord",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverOpen",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "DriverKeep",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "SignInLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "connect"
+        }
+      },
+      {
+        "action": "ConnectAuthLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverPoll",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverContext",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverList",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverLaunchClip",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "ClipLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverReceiveClip",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverClipDone",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverTotals",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "done",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverDecide",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "done",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverClose",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "done",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverSettle",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverClear",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      }
+    ]
+  },
+  {
+    "name": "witness_nothingToClip",
+    "outcome": "nothingToClip",
+    "coupons": 1,
+    "steps": [
+      {
+        "action": "WakeWorker",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileGet",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "RetryPress",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "HandleClip",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverRecord",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverOpen",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "DriverKeep",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "SignInLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "connect"
+        }
+      },
+      {
+        "action": "ConnectAuthLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverPoll",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverContext",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverList",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverLaunchClip",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "ClipLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverReceiveClip",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverClipDone",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverTotals",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "done",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverDecide",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "done",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverClose",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "done",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverSettle",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverClear",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "PressClip",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "HandleClip",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverRecord",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverOpen",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "DriverKeep",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "SignInLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "connect"
+        }
+      },
+      {
+        "action": "ConnectAuthLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverPoll",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverContext",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverList",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "nothingToClip",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverDecide",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "nothingToClip",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverClose",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "nothingToClip",
+        "checkStoredOutcome": true,
+        "lastOutcome": "done",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverSettle",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "nothingToClip",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverClear",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "nothingToClip",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      }
+    ]
+  },
+  {
+    "name": "witness_cardFull",
+    "outcome": "cardFull",
+    "coupons": 1,
+    "steps": [
+      {
+        "action": "WakeWorker",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileGet",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "RetryPress",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "HandleClip",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverRecord",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverOpen",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "DriverKeep",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "SignInLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "connect"
+        }
+      },
+      {
+        "action": "ConnectAuthLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverPoll",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverContext",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverList",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverLaunchClip",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "KrogerChanges",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "full",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "ClipLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "full",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverReceiveClip",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "full",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverClipDone",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "cardFull",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "full",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverDecide",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "cardFull",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "full",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverClose",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "cardFull",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "full",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverSettle",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "cardFull",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "full",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverClear",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "cardFull",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "full",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      }
+    ]
+  },
+  {
+    "name": "witness_stopped",
+    "outcome": "stopped",
+    "coupons": 1,
+    "steps": [
+      {
+        "action": "WakeWorker",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileGet",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "RetryPress",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "HandleClip",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverRecord",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "PressStop",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "HandleStop",
+        "storedActive": true,
+        "storedStop": true,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverOpen",
+        "storedActive": true,
+        "storedStop": true,
+        "storedOutcome": "stopped",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "DriverDecide",
+        "storedActive": true,
+        "storedStop": true,
+        "storedOutcome": "stopped",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "DriverClose",
+        "storedActive": true,
+        "storedStop": true,
+        "storedOutcome": "stopped",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverSettle",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "stopped",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverClear",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "stopped",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      }
+    ]
+  },
+  {
+    "name": "witness_needsSignIn",
+    "outcome": "needsSignIn",
+    "coupons": 1,
+    "steps": [
+      {
+        "action": "WakeWorker",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileGet",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "RetryPress",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "HandleClip",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverRecord",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverOpen",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "DriverKeep",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "SessionLapses",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "out",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "SignInLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "out",
+          "online": true,
+          "extTabLoc": "login"
+        }
+      },
+      {
+        "action": "DriverPoll",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "out",
+          "online": true,
+          "extTabLoc": "login"
+        }
+      },
+      {
+        "action": "DriverAccess",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "needsSignIn",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "out",
+          "online": true,
+          "extTabLoc": "login"
+        }
+      },
+      {
+        "action": "DriverDecide",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "needsSignIn",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "out",
+          "online": true,
+          "extTabLoc": "login"
+        }
+      },
+      {
+        "action": "DriverClose",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "needsSignIn",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "out",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverSettle",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "needsSignIn",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "out",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverClear",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "needsSignIn",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "out",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      }
+    ]
+  },
+  {
+    "name": "witness_blocked",
+    "outcome": "blocked",
+    "coupons": 1,
+    "steps": [
+      {
+        "action": "WakeWorker",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileGet",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "RetryPress",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "HandleClip",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "KrogerChanges",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "refusing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverRecord",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "refusing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverOpen",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "refusing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "DriverKeep",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "refusing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "SignInLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "refusing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "otherKroger"
+        }
+      },
+      {
+        "action": "DriverPoll",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "blocked",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "refusing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "otherKroger"
+        }
+      },
+      {
+        "action": "DriverDecide",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "blocked",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "refusing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "otherKroger"
+        }
+      },
+      {
+        "action": "DriverClose",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "blocked",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "refusing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverSettle",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "blocked",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": true,
+        "env": {
+          "kroger": "refusing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverClear",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "blocked",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": true,
+        "env": {
+          "kroger": "refusing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      }
+    ]
+  },
+  {
+    "name": "witness_failing",
+    "outcome": "failing",
+    "coupons": 1,
+    "steps": [
+      {
+        "action": "WakeWorker",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileGet",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "RetryPress",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "HandleClip",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "KrogerChanges",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "failing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverRecord",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "failing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverOpen",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "failing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "DriverKeep",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "failing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "SignInLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "failing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "connect"
+        }
+      },
+      {
+        "action": "ConnectAuthLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "failing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverPoll",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "failing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverContext",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "failing",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "failing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverDecide",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "failing",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "failing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverClose",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "failing",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "failing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverSettle",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "failing",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "failing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverClear",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "failing",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "failing",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      }
+    ]
+  },
+  {
+    "name": "witness_outdated",
+    "outcome": "outdated",
+    "coupons": 1,
+    "steps": [
+      {
+        "action": "WakeWorker",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileGet",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "RetryPress",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "HandleClip",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverRecord",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverOpen",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "DriverKeep",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "SignInLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "connect"
+        }
+      },
+      {
+        "action": "ConnectAuthLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverPoll",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "KrogerChanges",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "changed",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverContext",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "outdated",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "changed",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverDecide",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "outdated",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "changed",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverClose",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "outdated",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "changed",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverSettle",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "outdated",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "changed",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverClear",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "outdated",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "changed",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      }
+    ]
+  },
+  {
+    "name": "witness_noContext",
+    "outcome": "noContext",
+    "coupons": 1,
+    "steps": [
+      {
+        "action": "WakeWorker",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileGet",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "RetryPress",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "HandleClip",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverRecord",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverOpen",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "DriverKeep",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "lapsed",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "SignInLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "connect"
+        }
+      },
+      {
+        "action": "ConnectAuthLands",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverPoll",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "KrogerChanges",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "noStore",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverContext",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "noStore",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverContext",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "noContext",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "noStore",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverDecide",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "noContext",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "noStore",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "coupons"
+        }
+      },
+      {
+        "action": "DriverClose",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "noContext",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "noStore",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverSettle",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "noContext",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "noStore",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverClear",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "noContext",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "noStore",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      }
+    ]
+  },
+  {
+    "name": "witness_tabClosed",
+    "outcome": "tabClosed",
+    "coupons": 1,
+    "steps": [
+      {
+        "action": "WakeWorker",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileGet",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "RetryPress",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "HandleClip",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverRecord",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverOpen",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "signin"
+        }
+      },
+      {
+        "action": "UserClosesTab",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverKeep",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "tabClosed",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverDecide",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "tabClosed",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverSettle",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "tabClosed",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverClear",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "tabClosed",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      }
+    ]
+  },
+  {
+    "name": "witness_interrupted_kill_sweep",
+    "outcome": "interrupted",
+    "coupons": 1,
+    "steps": [
+      {
+        "action": "WakeWorker",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileGet",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "RetryPress",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "HandleClip",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "DriverRecord",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "KillWorker",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "AlarmFire",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "WakeWorker",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileGet",
+        "storedActive": true,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "none",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileArm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "interrupted",
+        "sweepNonEmpty": true,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileQuery",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "interrupted",
+        "sweepNonEmpty": true,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "ReconcileRemove",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "interrupted",
+        "sweepNonEmpty": true,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "OnAlarm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "interrupted",
+        "sweepNonEmpty": true,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "AlarmSweepQuery",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "interrupted",
+        "sweepNonEmpty": true,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "AlarmSweepRemove",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "interrupted",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": true,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "AlarmSweepAdvance",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "interrupted",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": true,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "AlarmFire",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "interrupted",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": true,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "OnAlarm",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "interrupted",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": true,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "AlarmSweepQuery",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "interrupted",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": true,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "AlarmSweepRemove",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "interrupted",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": true,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      },
+      {
+        "action": "AlarmSweepAdvance",
+        "storedActive": false,
+        "storedStop": false,
+        "storedOutcome": "none",
+        "checkStoredOutcome": true,
+        "lastOutcome": "interrupted",
+        "sweepNonEmpty": false,
+        "resweepNonEmpty": false,
+        "alarmArmed": false,
+        "retryLocked": false,
+        "env": {
+          "kroger": "ok",
+          "session": "in",
+          "online": true,
+          "extTabLoc": "none"
+        }
+      }
+    ]
+  }
+]

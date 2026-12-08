@@ -1,5 +1,11 @@
 import { at, isAmount, isObject, isWhole } from "./shape.ts";
 
+declare const couponIdBrand: unique symbol;
+export type CouponId = string & { readonly [couponIdBrand]: "CouponId" };
+
+export const isCouponId = (value: unknown): value is CouponId =>
+  typeof value === "string" && value !== "";
+
 export type StoreHeaders = Readonly<Record<string, string>>;
 
 export interface Request {
@@ -23,7 +29,7 @@ type Halt =
   | { kind: "unexpected" };
 
 export interface Coupon {
-  id: string;
+  id: CouponId;
   addedToCard: boolean;
   canBeAddedToCard: boolean;
   boostOnly: boolean;
@@ -82,7 +88,7 @@ export const listRequest = (headers: StoreHeaders, offset: number) =>
 
 export const totalsRequest = (headers: StoreHeaders) => pageRequest(headers, 0, 1);
 
-export const clipRequest = (headers: StoreHeaders, couponId: string): Request => ({
+export const clipRequest = (headers: StoreHeaders, couponId: CouponId): Request => ({
   method: "POST",
   path: CLIP_PATH,
   headers,
@@ -188,8 +194,7 @@ const toCoupon = (raw: unknown): Coupon | undefined => {
   const canBeAddedToCard = at(raw, "canBeAddedToCard");
   const specials = at(raw, "specialSavings");
   if (
-    typeof id !== "string" ||
-    id === "" ||
+    !isCouponId(id) ||
     typeof addedToCard !== "boolean" ||
     typeof canBeAddedToCard !== "boolean" ||
     !Array.isArray(specials)

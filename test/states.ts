@@ -1,9 +1,10 @@
 import fc from "fast-check";
 import { OUTCOMES, type Progress, type Result, type Run, type Stored } from "../src/state.ts";
+import { toMark } from "./brands.ts";
 
 export const LOCK_LIMIT_MS = 24 * 60 * 60 * 1000;
 
-export const markArb = fc.uuid({ version: 4 }).map((id) => `cc-${id}`);
+export const markArb = fc.uuid({ version: 4 }).map((id) => toMark(`cc-${id}`));
 
 const count = fc.oneof(
   fc.constant(0),
@@ -35,13 +36,12 @@ export const resultArb: fc.Arbitrary<Result> = fc
     fc.option(fc.integer({ min: 0, max: LOCK_LIMIT_MS })),
     fc.boolean(),
   )
-  .map(([progress, outcome, endedAt, wait, seen]) => ({
-    ...progress,
-    outcome,
-    endedAt,
-    retryAt: outcome === "blocked" && wait !== null ? endedAt + wait : null,
-    seen,
-  }));
+  .map(
+    ([progress, outcome, endedAt, wait, seen]): Result =>
+      outcome === "blocked"
+        ? { ...progress, outcome, endedAt, retryAt: wait !== null ? endedAt + wait : null, seen }
+        : { ...progress, outcome, endedAt, retryAt: null, seen },
+  );
 
 export const runArb: fc.Arbitrary<Run> = fc
   .tuple(
