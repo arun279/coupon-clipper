@@ -1,5 +1,6 @@
+import { LONGEST_WAIT_MS } from "./kroger.ts";
 import { isMark } from "./marks.ts";
-import { at, isObject } from "./shape.ts";
+import { at, isAmount, isObject, isWhole } from "./shape.ts";
 
 export const OUTCOMES = [
   "done",
@@ -18,54 +19,46 @@ export const OUTCOMES = [
 type Outcome = (typeof OUTCOMES)[number];
 
 export interface Progress {
-  total: number;
-  done: number;
-  clipped: number;
-  cardTotal: number | null;
-  boostSkipped: number;
+  readonly total: number;
+  readonly done: number;
+  readonly clipped: number;
+  readonly cardTotal: number | null;
+  readonly boostSkipped: number;
 }
 
 export interface Result extends Progress {
-  outcome: Outcome;
-  endedAt: number;
-  retryAt: number | null;
-  seen: boolean;
+  readonly outcome: Outcome;
+  readonly endedAt: number;
+  readonly retryAt: number | null;
+  readonly seen: boolean;
 }
 
 export interface Run {
-  mark: string;
-  startedAt: number;
-  stop: boolean;
-  outcome: Result | null;
-  progress: Progress | null;
+  readonly mark: string;
+  readonly startedAt: number;
+  readonly stop: boolean;
+  readonly outcome: Result | null;
+  readonly progress: Progress | null;
 }
 
 export interface Stored {
-  schema: 1;
-  run: Run | null;
-  last: Result | null;
-  sweep: string[];
+  readonly schema: 1;
+  readonly run: Run | null;
+  readonly last: Result | null;
+  readonly sweep: readonly string[];
 }
 
 export interface Badge {
-  text: string;
-  color: string;
+  readonly text: string;
+  readonly color: string;
 }
 
 const MAX_SWEEP = 8;
-const MAX_COUNT = 99_999;
-const MAX_DOLLARS = 999_999;
+const MAX_COUNT = 9999;
 
-export const empty: Stored = { schema: 1, run: null, last: null, sweep: [] };
+const empty: Stored = { schema: 1, run: null, last: null, sweep: [] };
 
-const isCount = (value: unknown): value is number =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0 && value <= MAX_COUNT;
-
-const isTime = (value: unknown): value is number =>
-  typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-
-const isDollars = (value: unknown): value is number =>
-  typeof value === "number" && value >= 0 && value <= MAX_DOLLARS;
+const isCount = (value: unknown): value is number => isWhole(value) && value <= MAX_COUNT;
 
 const isOutcome = (value: unknown): value is Outcome =>
   OUTCOMES.some((outcome) => outcome === value);
@@ -73,12 +66,16 @@ const isOutcome = (value: unknown): value is Outcome =>
 const orNull = <T>(value: unknown, read: (raw: unknown) => T | undefined): T | null | undefined =>
   value === null ? null : read(value);
 
+const isLock = (retryAt: number | null, outcome: Outcome, endedAt: number) =>
+  retryAt === null ||
+  (outcome === "blocked" && retryAt >= endedAt && retryAt - endedAt <= LONGEST_WAIT_MS);
+
 const readProgress = (raw: unknown): Progress | undefined => {
   const total = at(raw, "total");
   const done = at(raw, "done");
   const clipped = at(raw, "clipped");
   const boostSkipped = at(raw, "boostSkipped");
-  const cardTotal = orNull(at(raw, "cardTotal"), (value) => (isDollars(value) ? value : undefined));
+  const cardTotal = orNull(at(raw, "cardTotal"), (value) => (isAmount(value) ? value : undefined));
   if (
     !isCount(total) ||
     !isCount(done) ||
@@ -98,13 +95,14 @@ const readResult = (raw: unknown): Result | undefined => {
   const outcome = at(raw, "outcome");
   const endedAt = at(raw, "endedAt");
   const seen = at(raw, "seen");
-  const retryAt = orNull(at(raw, "retryAt"), (value) => (isTime(value) ? value : undefined));
+  const retryAt = orNull(at(raw, "retryAt"), (value) => (isWhole(value) ? value : undefined));
   if (
     progress === undefined ||
     !isOutcome(outcome) ||
-    !isTime(endedAt) ||
+    !isWhole(endedAt) ||
     typeof seen !== "boolean" ||
-    retryAt === undefined
+    retryAt === undefined ||
+    !isLock(retryAt, outcome, endedAt)
   ) {
     return undefined;
   }
@@ -119,7 +117,7 @@ const readRun = (raw: unknown): Run | undefined => {
   const progress = orNull(at(raw, "progress"), readProgress);
   if (
     !isMark(mark) ||
-    !isTime(startedAt) ||
+    !isWhole(startedAt) ||
     typeof stop !== "boolean" ||
     outcome === undefined ||
     progress === undefined
@@ -129,39 +127,45 @@ const readRun = (raw: unknown): Run | undefined => {
   return { mark, startedAt, stop, outcome, progress };
 };
 
-const readSweep = (raw: unknown) =>
-  Array.isArray(raw) ? [...new Set(raw.filter(isMark))].slice(-MAX_SWEEP) : [];
-
-export const parseState = (raw: unknown): Stored =>
-  isObject(raw) && raw.schema === 1
-    ? {
-        schema: 1,
-        run: readRun(raw.run) ?? null,
-        last: readResult(raw.last) ?? null,
-        sweep: readSweep(raw.sweep),
-      }
-    : empty;
-
-export const withSweep = (sweep: readonly string[], mark: string) =>
+export const withSweep = (sweep: readonly string[], mark: string): readonly string[] =>
   [...sweep.filter((kept) => kept !== mark), mark].slice(-MAX_SWEEP);
+
+export const parseState = (raw: unknown): Stored => {
+  if (!isObject(raw) || raw.schema !== 1) {
+    return empty;
+  }
+  const run = readRun(raw.run);
+  const listed: unknown[] = Array.isArray(raw.sweep) ? raw.sweep : [];
+  const marks = [...listed, run === undefined ? at(raw.run, "mark") : undefined].filter(isMark);
+  return {
+    schema: 1,
+    run: run ?? null,
+    last: readResult(raw.last) ?? null,
+    sweep: marks.reduce(withSweep, []),
+  };
+};
 
 const GREEN = "#0A6B3B";
 const GRAY = "#48584E";
 const INK = "#13251B";
 const RED = "#B3261E";
 
+const NO_BADGE: Badge = { text: "", color: GRAY };
+const CHECK: Badge = { text: "✓", color: GREEN };
+const ALERT: Badge = { text: "!", color: RED };
+
 const resultBadges: Record<Outcome, Badge> = {
-  done: { text: "✓", color: GREEN },
-  nothingToClip: { text: "✓", color: GREEN },
+  done: CHECK,
+  nothingToClip: CHECK,
   cardFull: { text: "Full", color: INK },
-  stopped: { text: "", color: GRAY },
-  needsSignIn: { text: "!", color: RED },
-  blocked: { text: "!", color: RED },
-  tabClosed: { text: "!", color: RED },
-  outdated: { text: "!", color: RED },
-  failing: { text: "!", color: RED },
-  noContext: { text: "!", color: RED },
-  interrupted: { text: "!", color: RED },
+  stopped: NO_BADGE,
+  needsSignIn: ALERT,
+  blocked: ALERT,
+  tabClosed: ALERT,
+  outdated: ALERT,
+  failing: ALERT,
+  noContext: ALERT,
+  interrupted: ALERT,
 };
 
 export const badge = ({ run, last }: Stored): Badge => {
@@ -171,5 +175,5 @@ export const badge = ({ run, last }: Stored): Badge => {
   if (run) {
     return { text: "...", color: GRAY };
   }
-  return last && !last.seen ? resultBadges[last.outcome] : { text: "", color: GRAY };
+  return last && !last.seen ? resultBadges[last.outcome] : NO_BADGE;
 };

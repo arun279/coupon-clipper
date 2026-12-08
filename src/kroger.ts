@@ -1,5 +1,5 @@
 import { BASE_HEADERS, type StoreHeaders } from "./requests.ts";
-import { at, isObject } from "./shape.ts";
+import { at, isAmount, isObject, isWhole } from "./shape.ts";
 
 export interface Reply {
   status: number;
@@ -40,7 +40,7 @@ export type TotalsReply = { kind: "totals"; totals: Totals } | Halt;
 export type ClipReply = { kind: "clipped" | "alreadyClipped" | "refused" | "cardFull" } | Halt;
 
 const BLOCKED_WAIT_MS = 30 * 60 * 1000;
-const LONGEST_WAIT_MS = 24 * 60 * 60 * 1000;
+export const LONGEST_WAIT_MS = 24 * 60 * 60 * 1000;
 
 const unexpected = { kind: "unexpected" } as const;
 
@@ -159,14 +159,7 @@ const totalsFrom = (json: unknown): Totals | undefined => {
   const standard = at(json, "meta", "coupons", "userSavingsInfoByType", "standard");
   const clippedCount = at(standard, "clippedCount");
   const clippedSavingsTotalValue = at(standard, "clippedSavingsTotalValue");
-  if (
-    typeof clippedCount !== "number" ||
-    !Number.isSafeInteger(clippedCount) ||
-    clippedCount < 0 ||
-    typeof clippedSavingsTotalValue !== "number" ||
-    !Number.isFinite(clippedSavingsTotalValue) ||
-    clippedSavingsTotalValue < 0
-  ) {
+  if (!isWhole(clippedCount) || !isAmount(clippedSavingsTotalValue)) {
     return undefined;
   }
   return { clippedCount, clippedSavingsTotalValue };
