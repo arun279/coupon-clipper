@@ -2,24 +2,53 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   actionHitsOf,
+  type ConfigSummary,
   controlConfig,
   definedPropertiesOf,
-  hasRestrictedSection,
-  invariantsOf,
   livenessNamesOf,
   meets,
   missingTargets,
   parseCli,
+  parseConfig,
   parseExpectations,
   parseJavaMajor,
-  parseJavapKeywords,
-  propertiesOf,
-  specOf,
   subsumes,
-  summarizeConfig,
   unfiredFromCoverage,
   verdictOf,
 } from "../scripts/tlc-verdict.ts";
+
+const makeCfg = (
+  overrides: Partial<Record<string, number>> = {},
+  disabled: string[] = [],
+  properties: string[] = [],
+  spec = "Spec",
+) =>
+  [
+    `SPECIFICATION ${spec}`,
+    "CONSTANTS",
+    `    Coupons = ${String(overrides.Coupons ?? 3)}`,
+    `    MaxInFlight = ${String(overrides.MaxInFlight ?? 2)}`,
+    `    RefuseLimit = ${String(overrides.RefuseLimit ?? 2)}`,
+    `    MaxKills = ${String(overrides.MaxKills ?? 1)}`,
+    `    MaxFaults = ${String(overrides.MaxFaults ?? 2)}`,
+    `    MaxPresses = ${String(overrides.MaxPresses ?? 2)}`,
+    `    TabSlots = ${String(overrides.TabSlots ?? 4)}`,
+    `    DisabledScenarios = {${disabled.map((s) => `"${s}"`).join(", ")}}`,
+    "INVARIANTS",
+    "    TypeOK",
+    "    RefusalIsShown",
+    "    BoundedInFlight",
+    ...(properties.length > 0 ? ["PROPERTIES", ...properties.map((p) => `    ${p}`)] : []),
+  ].join("\n");
+
+const mustParse = (cfg: string): ConfigSummary => {
+  const parsed = parseConfig(cfg);
+  expect(parsed).toBeDefined();
+  if (parsed === undefined) {
+    throw new Error("expected valid config");
+  }
+  return parsed;
+};
 
 describe("parseCli", () => {
   it("preserves all config names when --group is absent and strips flag values when present", () => {
@@ -66,119 +95,82 @@ describe("parseCli", () => {
   });
 });
 
-describe("invariantsOf, propertiesOf, specOf, and hasRestrictedSection", () => {
-  it("extracts all INVARIANT(S) and PROPERTY/PROPERTIES sections, including repeated blocks and uppercase names", () => {
-    const cfg = [
-      "  leadingToken",
-      "SPECIFICATION   Spec",
-      "INVARIANT  TypeOK",
-      "INVARIANTS",
-      "  SAFE",
-      "PROPERTIES",
-      "  EveryRunEnds",
-      "INVARIANTS",
-      "  OneRunTab",
-      "PROPERTY",
-      "  TabsGetClosed",
-    ].join("\n");
-    expect(specOf(cfg)).toBe("Spec");
-    expect(specOf("CONSTANTS\nCoupons = 1\n")).toBe("");
-    expect(invariantsOf(cfg)).toEqual(["TypeOK", "SAFE", "OneRunTab"]);
-    expect(propertiesOf(cfg)).toEqual(["EveryRunEnds", "TabsGetClosed"]);
-    expect(propertiesOf("SPECIFICATION Spec\nINVARIANTS\nTypeOK\n")).toEqual([]);
-  });
-
-  it("ends a section at every TLC keyword and flags restricted Design sections", () => {
-    const keywords = [
-      "SPECIFICATION",
-      "CONSTANT",
-      "CONSTANTS",
-      "INIT",
-      "NEXT",
-      "SYMMETRY",
-      "VIEW",
-      "CONSTRAINT",
-      "CONSTRAINTS",
-      "ACTION_CONSTRAINT",
-      "ACTION_CONSTRAINTS",
-      "CHECK_DEADLOCK",
-      "TYPE",
-      "TYPE_CONSTRAINT",
-    ];
-    for (const kw of keywords) {
-      const cfg = `INVARIANTS\nTypeOK\n${kw}\nAfterKeyword\n`;
-      expect(invariantsOf(cfg)).toEqual(["TypeOK"]);
-    }
-    expect(invariantsOf('CONSTANTS\nDisabledScenarios = {"a"}INVARIANTS\nTypeOK\n')).toEqual([
+describe("parseConfig", () => {
+  it("parses strict configs with all 8 constants, invariants, and optional properties", () => {
+    const parsed = mustParse(makeCfg({ Coupons: 12 }, ["UserTabs", "Popup"], ["EveryRunEnds"]));
+    expect(parsed.spec).toBe("Spec");
+    expect(parsed.numbers.Coupons).toBe(12);
+    expect([...parsed.disabled].sort()).toEqual(["Popup", "UserTabs"]);
+    expect(parsed.invariants).toEqual(["TypeOK", "RefusalIsShown", "BoundedInFlight"]);
+    expect(parsed.properties).toEqual(["EveryRunEnds"]);
+    expect([...parsed.checks].sort()).toEqual([
+      "BoundedInFlight",
+      "EveryRunEnds",
+      "RefusalIsShown",
       "TypeOK",
     ]);
-    expect(invariantsOf("")).toEqual([]);
-    expect(hasRestrictedSection("SPECIFICATION Spec\nINVARIANTS\nTypeOK\n")).toBe(false);
-    expect(hasRestrictedSection("")).toBe(false);
-    expect(
-      hasRestrictedSection('CONSTANTS\nDisabledScenarios = {"VIEW", "<-"}\nINVARIANTS\nTypeOK\n'),
-    ).toBe(false);
-    expect(hasRestrictedSection("CONSTANTS\nOneRunTab <- TRUE\n")).toBe(true);
-    expect(
-      hasRestrictedSection('CONSTANTS\nDisabledScenarios = {"MultiPage"}VIEW WorkerIdle\n'),
-    ).toBe(true);
-    expect(hasRestrictedSection('CONSTANTS\nDisabledScenarios = {"a"}SYMMETRY Sym\n')).toBe(true);
-    expect(hasRestrictedSection("CONSTANTS\nDisabledScenarios = {}CONSTRAINT Foo\n")).toBe(true);
-    for (const restricted of [
-      "CONSTRAINT",
-      "CONSTRAINTS",
-      "ACTION_CONSTRAINT",
-      "ACTION_CONSTRAINTS",
-      "VIEW",
-      "SYMMETRY",
-      "TYPE",
-      "TYPE_CONSTRAINT",
-      "INIT",
-      "NEXT",
-    ]) {
-      expect(hasRestrictedSection(`SPECIFICATION Spec\n${restricted}\nFoo\n`)).toBe(true);
-    }
+
+    const emptyDisabled = mustParse(makeCfg({}, []));
+    expect(emptyDisabled.disabled.size).toBe(0);
+    expect(emptyDisabled.properties).toEqual([]);
   });
 
-  it("extracts ModelConfig.ALL_KEYWORDS from javap bytecode output", () => {
-    const sample = [
-      "public void parse();",
-      "  1: anewarray #44 // class java/lang/String",
-      "  4: ldc #10 // String TRUE",
-      "static {};",
-      "  2: anewarray #44 // class java/lang/String",
-      "  7: ldc #14 // String CONSTANT",
-      " 12: ldc #16 // String VIEW",
-      " 17: ldc #17 // String TYPE_CONSTRAINT",
-      " 20: putstatic #117 // Field ALL_KEYWORDS:[Ljava/lang/String;",
-    ].join("\n");
-    expect([...parseJavapKeywords(sample)].sort()).toEqual(["CONSTANT", "TYPE_CONSTRAINT", "VIEW"]);
-    expect(parseJavapKeywords("unrelated output")).toEqual(new Set());
+  it("rejects operator overrides, glued keywords, duplicate constants/sections, missing constants, and unknown directives", () => {
+    const valid = makeCfg({}, ["MultiPage"]);
+    const badConfigs = [
+      "",
+      "INVARIANTS\nTypeOK",
+      valid.replace("SPECIFICATION Spec", "SPECIFICATION Spec extra"),
+      `${valid}\nVIEW WorkerIdle`,
+      `${valid}\nSYMMETRY Sym`,
+      `${valid}\nCONSTRAINT Foo`,
+      `${valid}\nACTION_CONSTRAINT Foo`,
+      `${valid}\nTYPE Foo`,
+      `${valid}\nTYPE_CONSTRAINT Foo`,
+      `${valid}\nINIT Init`,
+      `${valid}\nNEXT Next`,
+      `${valid}\nALIAS Alias`,
+      `${valid}\nPOSTCONDITION Post`,
+      `${valid}\nCHECK_DEADLOCK FALSE`,
+      valid.replace('{"MultiPage"}', '{"MultiPage"}VIEW WorkerIdle'),
+      valid.replace('{"MultiPage"}', '{"MultiPage"}SYMMETRY Sym'),
+      valid.replace('{"MultiPage"}', "{}CONSTRAINT Foo"),
+      valid.replace("Coupons = 3", "Coupons = 3\n    WorkerIdle = 0"),
+      valid.replace("Coupons = 3", "Coupons = 3\n    WorkerIdle = FALSE"),
+      valid.replace("Coupons = 3", "Coupons = 3\n    OneRunTab <- TRUE"),
+      valid.replace("Coupons = 3", "[Types] Coupons = 3"),
+      valid.replace("CONSTANTS", "CONSTANTS TabSlots = 5"),
+      `${valid}\nCONSTANT MaxFaults = 0`,
+      valid.replace("MaxFaults = 2", "MaxFaults = 2\n    MaxFaults = 0"),
+      valid.replace(
+        'DisabledScenarios = {"MultiPage"}',
+        'DisabledScenarios = {"MultiPage"}\n    DisabledScenarios = {"Popup"}',
+      ),
+      valid.replace('{"MultiPage"}', '{"MultiPage", "MultiPage"}'),
+      valid.replace('{"MultiPage"}', "{MultiPage}"),
+      `${valid}\nINVARIANTS\n    OneRunTab`,
+      valid.replace("    Coupons = 3\n", ""),
+      valid.replace("    MaxInFlight = 2\n", ""),
+      valid.replace("    RefuseLimit = 2\n", ""),
+      valid.replace("    MaxKills = 1\n", ""),
+      valid.replace("    MaxFaults = 2\n", ""),
+      valid.replace("    MaxPresses = 2\n", ""),
+      valid.replace("    TabSlots = 4\n", ""),
+      valid.replace('    DisabledScenarios = {"MultiPage"}\n', ""),
+      valid.replace("    TypeOK\n    RefusalIsShown\n    BoundedInFlight", ""),
+      "SPECIFICATION Spec\nStrayLine\nCONSTANTS\n",
+      valid.replace("    TypeOK", "    TypeOK = TRUE"),
+    ];
+    for (const cfg of badConfigs) {
+      expect(parseConfig(cfg)).toBeUndefined();
+    }
   });
 });
 
-describe("summarizeConfig and subsumes", () => {
-  const makeCfg = (overrides: Partial<Record<string, number>> = {}, disabled: string[] = []) =>
-    [
-      "SPECIFICATION Spec",
-      "CONSTANTS",
-      `    Coupons = ${String(overrides.Coupons ?? 3)}`,
-      `    MaxInFlight = ${String(overrides.MaxInFlight ?? 2)}`,
-      `    RefuseLimit = ${String(overrides.RefuseLimit ?? 2)}`,
-      `    MaxKills = ${String(overrides.MaxKills ?? 1)}`,
-      `    MaxFaults = ${String(overrides.MaxFaults ?? 2)}`,
-      `    MaxPresses = ${String(overrides.MaxPresses ?? 2)}`,
-      `    TabSlots = ${String(overrides.TabSlots ?? 4)}`,
-      `    DisabledScenarios = {${disabled.map((s) => `"${s}"`).join(", ")}}`,
-      "INVARIANTS",
-      "    TypeOK",
-      "    RefusalIsShown",
-      "    BoundedInFlight",
-    ].join("\n");
-
+describe("subsumes", () => {
   it("checks upper bounds, RefuseLimit, in-flight cap binding, scenario containment, and HealthySpec", () => {
-    const design = summarizeConfig(makeCfg({}, ["UserTabs"]));
-    const mutant = summarizeConfig(
+    const design = mustParse(makeCfg({}, ["UserTabs"]));
+    const mutant = mustParse(
       makeCfg(
         {
           Coupons: 1,
@@ -203,45 +195,26 @@ describe("summarizeConfig and subsumes", () => {
       "MaxPresses",
       "TabSlots",
     ]) {
-      const weaker = summarizeConfig(makeCfg({ [bound]: 0 }, ["UserTabs"]));
+      const weaker = mustParse(makeCfg({ [bound]: 0 }, ["UserTabs"]));
       expect(subsumes(weaker, mutant, "RefusalIsShown")).toBe(false);
     }
 
-    const capMutant = summarizeConfig(makeCfg({ Coupons: 2, MaxInFlight: 1 }, ["UserTabs"]));
-    const nonBindingDesign = summarizeConfig(makeCfg({ Coupons: 2, MaxInFlight: 2 }, ["UserTabs"]));
+    const capMutant = mustParse(makeCfg({ Coupons: 2, MaxInFlight: 1 }, ["UserTabs"]));
+    const nonBindingDesign = mustParse(makeCfg({ Coupons: 2, MaxInFlight: 2 }, ["UserTabs"]));
     expect(subsumes(nonBindingDesign, capMutant, "BoundedInFlight")).toBe(false);
     expect(subsumes(nonBindingDesign, mutant, "RefusalIsShown")).toBe(true);
     expect(subsumes(design, capMutant, "BoundedInFlight")).toBe(true);
 
-    const higherRefuse = summarizeConfig(makeCfg({ RefuseLimit: 3 }, ["UserTabs"]));
+    const higherRefuse = mustParse(makeCfg({ RefuseLimit: 3 }, ["UserTabs"]));
     expect(subsumes(higherRefuse, mutant, "RefusalIsShown")).toBe(false);
 
-    const extraDisabled = summarizeConfig(makeCfg({}, ["UserTabs", "Kroger"]));
+    const extraDisabled = mustParse(makeCfg({}, ["UserTabs", "Kroger"]));
     expect(subsumes(extraDisabled, mutant, "RefusalIsShown")).toBe(false);
 
-    const emptyDisabled = summarizeConfig(makeCfg({ Coupons: 12 }, []));
-    expect(emptyDisabled.numbers.Coupons).toBe(12);
-    expect(emptyDisabled.disabled.size).toBe(0);
-
-    const nonHealthy = summarizeConfig(`${makeCfg()}\nPROPERTIES\n    HealthyWorkerAnswers\n`);
-    const healthy = summarizeConfig(
-      `${makeCfg().replace("SPECIFICATION Spec", "SPECIFICATION HealthySpec")}\nPROPERTIES\n    HealthyWorkerAnswers\n`,
-    );
+    const nonHealthy = mustParse(makeCfg({}, [], ["HealthyWorkerAnswers"], "Spec"));
+    const healthy = mustParse(makeCfg({}, [], ["HealthyWorkerAnswers"], "HealthySpec"));
     expect(subsumes(nonHealthy, nonHealthy, "HealthyWorkerAnswers")).toBe(false);
     expect(subsumes(healthy, nonHealthy, "HealthyWorkerAnswers")).toBe(true);
-
-    const minimal = summarizeConfig(
-      'SPECIFICATION Spec\nCONSTANTS\nDisabledScenarios = {"UserTabs"}\nINVARIANTS\nRefusalIsShown\n',
-    );
-    expect(subsumes(minimal, mutant, "RefusalIsShown")).toBe(false);
-    expect(subsumes(design, minimal, "RefusalIsShown")).toBe(true);
-
-    const bare = summarizeConfig(
-      "SPECIFICATION Spec\nINVARIANTS\nRefusalIsShown\nBoundedInFlight\n",
-    );
-    expect(bare.disabled.size).toBe(0);
-    expect(subsumes(bare, bare, "RefusalIsShown")).toBe(false);
-    expect(subsumes(bare, capMutant, "BoundedInFlight")).toBe(false);
   });
 });
 
@@ -336,7 +309,7 @@ describe("actionHitsOf and unfiredFromCoverage", () => {
   });
 });
 
-describe("missingTargets and controlConfig", () => {
+describe("missingTargets, controlConfig, and parseExpectations", () => {
   it("reports declared properties not targeted by any mutant", () => {
     const declared = new Set(["OneRunTab", "NoAutomaticRun", "EveryRunEnds"]);
     const targeted = new Set(["OneRunTab", "EveryRunEnds"]);

@@ -10,26 +10,22 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 import { at } from "../src/shape.ts";
 import {
   actionHitsOf,
   type ConfigSummary,
   controlConfig,
   definedPropertiesOf,
-  hasRestrictedSection,
   livenessNamesOf,
   MODEL_GROUPS,
   meets,
   missingTargets,
   parseCli,
+  parseConfig,
   parseExpectations,
   parseJavaMajor,
-  parseJavapKeywords,
-  propertiesOf,
   subsumes,
-  summarizeConfig,
-  TLC_KEYWORDS,
   unfiredFromCoverage,
   verdictOf,
 } from "./tlc-verdict.ts";
@@ -107,27 +103,6 @@ const clipperSource = readFileSync("model/Clipper.tla", "utf8");
 const livenessProperties = livenessNamesOf(clipperSource);
 const definedProperties = definedPropertiesOf(clipperSource);
 
-const verifyTlcKeywords = (): boolean => {
-  const javap = java === "java" ? "javap" : join(dirname(java), "javap");
-  const probe = spawnSync(javap, ["-cp", jar, "-c", "tlc2.tool.impl.ModelConfig"], {
-    encoding: "utf8",
-  });
-  if (probe.status !== 0) {
-    process.stderr.write(`FAIL javap could not inspect ModelConfig: ${probe.stderr}\n`);
-    return false;
-  }
-  const actual = parseJavapKeywords(probe.stdout);
-  const missing = [...actual].filter((kw) => !TLC_KEYWORDS.has(kw));
-  const extra = [...TLC_KEYWORDS].filter((kw) => !actual.has(kw));
-  if (actual.size === 0 || missing.length > 0 || extra.length > 0) {
-    process.stderr.write(
-      `FAIL TLC_KEYWORDS drift against jar: missing=[${missing.join(", ")}] extra=[${extra.join(", ")}]\n`,
-    );
-    return false;
-  }
-  return true;
-};
-
 const runSany = (): boolean => {
   const { status, stdout, stderr } = spawnSync(
     java,
@@ -170,29 +145,23 @@ const diffConfigFiles = (
 
 const readConfigs = (
   cfgNames: ReadonlySet<string>,
-): { summaries: Map<string, ConfigSummary>; raw: Map<string, string> } => {
+): { summaries: Map<string, ConfigSummary>; invalid: string[] } => {
   const summaries = new Map<string, ConfigSummary>();
-  const raw = new Map<string, string>();
+  const invalid: string[] = [];
   for (const name of cfgNames) {
     const text = readFileSync(join("model", `${name}.cfg`), "utf8");
-    raw.set(name, text);
-    summaries.set(name, summarizeConfig(text));
+    const parsed = parseConfig(text);
+    if (parsed === undefined) {
+      invalid.push(`model/${name}.cfg does not match the allowed strict TLC config grammar`);
+    } else {
+      summaries.set(name, parsed);
+    }
   }
-  return { summaries, raw };
+  return { summaries, invalid };
 };
 
-const singleDesignProblems = (
-  name: string,
-  expected: string,
-  summary: ConfigSummary,
-  rawText: string,
-): string[] => [
+const singleDesignProblems = (name: string, expected: string, summary: ConfigSummary): string[] => [
   ...(expected === "pass" ? [] : [`${name} must expect "pass", got "${expected}"`]),
-  ...(hasRestrictedSection(rawText)
-    ? [
-        `${name} must not declare operator overrides (<-) or VIEW, SYMMETRY, TYPE, TYPE_CONSTRAINT, CONSTRAINT, ACTION_CONSTRAINT, INIT, or NEXT`,
-      ]
-    : []),
   ...[...STRUCTURAL_INVARIANTS]
     .filter((required) => !summary.checks.has(required))
     .map((required) => `${name} is missing structural invariant ${required}`),
@@ -201,7 +170,6 @@ const singleDesignProblems = (
 const designManifestProblems = (
   entries: Record<string, string>,
   summaries: ReadonlyMap<string, ConfigSummary>,
-  raw: ReadonlyMap<string, string>,
 ): {
   problems: string[];
   declared: Set<string>;
@@ -217,7 +185,7 @@ const designManifestProblems = (
       continue;
     }
     designs.push(summary);
-    problems.push(...singleDesignProblems(name, expected, summary, raw.get(name) ?? ""));
+    problems.push(...singleDesignProblems(name, expected, summary));
     for (const check of summary.checks) {
       allDeclared.add(check);
       if (!STRUCTURAL_INVARIANTS.has(check)) {
@@ -299,14 +267,15 @@ const validateManifest = (entries: Record<string, string>): boolean => {
       .filter((name) => name.endsWith(".cfg"))
       .map((name) => name.slice(0, -4)),
   );
-  const { summaries, raw } = readConfigs(cfgNames);
+  const { summaries, invalid } = readConfigs(cfgNames);
   const {
     problems: designProblems,
     declared,
     designs,
-  } = designManifestProblems(entries, summaries, raw);
+  } = designManifestProblems(entries, summaries);
   const problems = [
     ...diffConfigFiles(cfgNames, new Set(Object.keys(entries))),
+    ...invalid,
     ...designProblems,
     ...mutantManifestProblems(entries, summaries, declared, designs),
   ];
@@ -371,7 +340,7 @@ const runTlc = (run: TlcRun): boolean => {
   if (run.measureCoverage) {
     mergeHits(stdout);
   }
-  const verdict = verdictOf(stdout, propertiesOf(run.cfgText));
+  const verdict = verdictOf(stdout, parseConfig(run.cfgText)?.properties ?? []);
   const ok = meets(run.expected, verdict);
   const seconds = Math.round((Date.now() - started) / 1000);
   process.stdout.write(
@@ -408,7 +377,7 @@ const runControls = (entries: Record<string, string>, selected: readonly string[
 };
 
 const isLivenessConfig = (cfgText: string): boolean =>
-  propertiesOf(cfgText).some((prop) => livenessProperties.has(prop));
+  (parseConfig(cfgText)?.properties ?? []).some((prop) => livenessProperties.has(prop));
 
 const runConfigEntry = (config: string, expected: string): boolean => {
   const cfgText = readFileSync(join("model", `${config}.cfg`), "utf8");
@@ -501,7 +470,7 @@ if (selectedGroup !== undefined && !GROUPS.has(selectedGroup)) {
 } else if (unknownConfigs.length > 0) {
   process.stderr.write(`FAIL unknown config(s): ${unknownConfigs.join(", ")}\n`);
   process.exitCode = 1;
-} else if (!verifyTlcKeywords() || !validateManifest(expectations) || !runSany()) {
+} else if (!validateManifest(expectations) || !runSany()) {
   process.exitCode = 1;
 } else {
   const ok = controlsOnly

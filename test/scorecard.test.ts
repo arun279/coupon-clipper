@@ -1,7 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  floorPct,
   formatScorecard,
   measureSerializedBytes,
   parseMetricFloor,
@@ -15,11 +18,17 @@ import {
   WORST_CASE_STATE_LIMIT,
 } from "../scripts/thresholds.ts";
 
-describe("measureSerializedBytes", () => {
+describe("measureSerializedBytes and floorPct", () => {
   it("returns byte length when parseState accepts the state identically and undefined when damaged", () => {
     const state = worstCaseState();
     expect(measureSerializedBytes(state)).toBe(Buffer.byteLength(JSON.stringify(state)));
     expect(measureSerializedBytes({ ...state, schema: 2 })).toBeUndefined();
+  });
+
+  it("truncates percentages downward without binary float drift", () => {
+    expect(floorPct(100)).toBe("100.00");
+    expect(floorPct(89.996)).toBe("89.99");
+    expect(floorPct(1.14)).toBe("1.14");
   });
 });
 
@@ -161,15 +170,15 @@ describe("formatScorecard", () => {
     expect(report.ok).toBe(true);
     expect(report.body).toBe(
       [
-        "Gated scorecard for 89ae88b (PR merge commit)",
+        "Gated scorecard for head 89ae88b (tested on PR merge commit)",
         "",
         "| Gate | Measured | Limit | Status |",
         "| --- | --- | --- | --- |",
         "| Vitest coverage | 100.00% min (src/state.ts, 10 files) | 100% per file | pass |",
         "| Stryker mutation | 90.00% min (scripts/tlc-verdict.ts, 10 files) | >= 90% per file | pass |",
         "| Stored state worst-case | 999 B | < 1000 B | pass |",
-        "| TLA+ formal model | all configs, properties, actions | 100% pass, 0 unfired | pass |",
-        "| Security | 0 findings | 0 findings | pass |",
+        "| TLA+ formal model | passed (all configs, properties, actions) | 100% pass, 0 unfired | pass |",
+        "| Security | passed (0 findings) | 0 findings | pass |",
         "",
       ].join("\n"),
     );
@@ -226,16 +235,91 @@ describe("formatScorecard", () => {
   });
 });
 
-describe("check-job-results.sh", () => {
+describe("scorecard CLI scripts", () => {
   const runResults = (args: readonly string[]) =>
     spawnSync(resolve("scripts", "check-job-results.sh"), args, { encoding: "utf8" }).status;
 
-  it("exits 0 only when given one or more arguments that are all success", () => {
+  it("check-job-results.sh exits 0 only when given one or more arguments that are all success", () => {
     expect(runResults(["success", "success", "success", "success"])).toBe(0);
     expect(runResults([])).toBe(1);
     expect(runResults(["success", "failure", "success"])).toBe(1);
     expect(runResults(["success", "skipped"])).toBe(1);
     expect(runResults(["cancelled"])).toBe(1);
     expect(runResults(["success", ""])).toBe(1);
+  });
+
+  it("render-scorecard.ts writes report body and status=success or status=failure to GITHUB_OUTPUT", () => {
+    const scratch = mkdtempSync(join(tmpdir(), "scorecard-test-"));
+    try {
+      const outFile = join(scratch, "scorecard.md");
+      const ghOut = join(scratch, "gh-out.txt");
+      const baseEnv = {
+        ...process.env,
+        HEAD_SHA: "abc1234567890",
+        GATES_RESULT: "success",
+        MUTATION_RESULT: "success",
+        SECURITY_RESULT: "success",
+        MODEL_RESULT: "success",
+        COVERAGE_JSON: JSON.stringify({ files: 10, lowestPct: 100, lowestFile: "src/a.ts" }),
+        MUTATION_JSON: JSON.stringify({ files: 10, lowestPct: 95, lowestFile: "src/a.ts" }),
+        OUTPUT_FILE: outFile,
+        GITHUB_OUTPUT: ghOut,
+      };
+      const passRun = spawnSync(process.execPath, [resolve("scripts", "render-scorecard.ts")], {
+        env: baseEnv,
+        encoding: "utf8",
+      });
+      expect(passRun.status).toBe(0);
+      expect(readFileSync(ghOut, "utf8")).toBe("status=success\n");
+      expect(readFileSync(outFile, "utf8")).toContain("Gated scorecard for head abc1234");
+
+      writeFileSync(ghOut, "");
+      const failRun = spawnSync(process.execPath, [resolve("scripts", "render-scorecard.ts")], {
+        env: {
+          ...baseEnv,
+          MUTATION_JSON: JSON.stringify({ files: 10, lowestPct: 89.99, lowestFile: "src/a.ts" }),
+        },
+        encoding: "utf8",
+      });
+      expect(failRun.status).toBe(0);
+      expect(readFileSync(ghOut, "utf8")).toBe("status=failure\n");
+      expect(readFileSync(outFile, "utf8")).toContain("| FAIL |");
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it("emit-metrics.ts writes summary JSON when present and exits cleanly when report is absent", () => {
+    const scratch = realpathSync(mkdtempSync(join(tmpdir(), "emit-metrics-test-")));
+    try {
+      const ghOut = join(scratch, "gh-out.txt");
+      const script = resolve("scripts", "emit-metrics.ts");
+      const runEmit = (kind: string) =>
+        spawnSync(process.execPath, [script, kind], {
+          cwd: scratch,
+          env: { ...process.env, GITHUB_OUTPUT: ghOut },
+          encoding: "utf8",
+        }).status;
+      expect(runEmit("coverage")).toBe(0);
+
+      mkdirSync(join(scratch, "coverage"), { recursive: true });
+      writeFileSync(
+        join(scratch, "coverage", "coverage-summary.json"),
+        JSON.stringify({
+          [`${scratch}/src/a.ts`]: {
+            statements: { pct: 98 },
+            branches: { pct: 100 },
+            functions: { pct: 100 },
+            lines: { pct: 100 },
+          },
+        }),
+      );
+      expect(runEmit("coverage")).toBe(0);
+      expect(readFileSync(ghOut, "utf8")).toBe(
+        'summary={"files":1,"lowestPct":98,"lowestFile":"src/a.ts"}\n',
+      );
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
   });
 });

@@ -37,7 +37,7 @@ const fileCoverageMin = (entry: unknown): number | undefined => {
   return pcts.every(isPercent) ? Math.min(...pcts) : undefined;
 };
 
-const floorPct = (pct: number): string =>
+export const floorPct = (pct: number): string =>
   (Math.floor(Number((pct * 100).toPrecision(12))) / 100).toFixed(2);
 
 const escapeCell = (text: string): string => text.replaceAll("|", "\\|");
@@ -163,15 +163,20 @@ export const formatScorecard = (input: ScorecardInput): ScorecardReport => {
     ],
     [
       "TLA+ formal model",
-      modelOk ? "all configs, properties, actions" : input.modelResult,
+      modelOk ? "passed (all configs, properties, actions)" : input.modelResult,
       "100% pass, 0 unfired",
       modelOk,
     ],
-    ["Security", securityOk ? "0 findings" : input.securityResult, "0 findings", securityOk],
+    [
+      "Security",
+      securityOk ? "passed (0 findings)" : input.securityResult,
+      "0 findings",
+      securityOk,
+    ],
   ];
 
   const body = [
-    `Gated scorecard for ${input.sha.slice(0, 7)} (PR merge commit)`,
+    `Gated scorecard for head ${input.sha.slice(0, 7)} (tested on PR merge commit)`,
     "",
     "| Gate | Measured | Limit | Status |",
     "| --- | --- | --- | --- |",
