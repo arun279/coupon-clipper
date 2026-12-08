@@ -11,7 +11,7 @@ const minimumScore = new Map([
   ["src/marks.ts", 90],
   ["src/shape.ts", 90],
   ["src/state.ts", 90],
-  ["src/transport.ts", 80],
+  ["src/transport.ts", 90],
   ["scripts/mutation-score.ts", 90],
   ["scripts/tla-comments.ts", 90],
 ]);
