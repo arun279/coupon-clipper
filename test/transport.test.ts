@@ -9,6 +9,7 @@ import {
 } from "../src/requests.ts";
 import {
   type Browser,
+  type Exchange,
   fetchInPage,
   type PageResult,
   send,
@@ -283,6 +284,23 @@ const pageAnswers = (result: unknown) =>
 const reply = { status: 200, contentType: "application/json", retryAfter: null, body: "{}" };
 
 describe("send", () => {
+  it("gives up after 30 s on a call that never settles, and clears its timer", async () => {
+    vi.useFakeTimers();
+    const browser = browserWith(() => new Promise(() => undefined));
+    const pending = send(browser, 1, preferencesRequest);
+    let settled = false;
+    void pending.then(() => {
+      settled = true;
+    });
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(settled).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(settled).toBe(true);
+    expect(await pending).toEqual({ kind: "failed", cause: "frozenOrTimedOut" });
+    expect(browser.tabs.get).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("injects the request function into the tab's top frame in the isolated world", async () => {
     const browser = pageAnswers({ tag: "reply", ...reply });
     const request = listRequest(headers, 72);
@@ -300,7 +318,7 @@ describe("send", () => {
     expectTypeOf<typeof chrome>().toExtend<Browser>();
   });
 
-  it.each([
+  it.each<[PageResult | { tag: "constructor" }, Exchange]>([
     [{ tag: "signedOut" }, { kind: "signedOut" }],
     [{ tag: "offOrigin" }, { kind: "failed", cause: "offPage" }],
     [{ tag: "refused" }, { kind: "failed", cause: "badShape" }],
@@ -324,6 +342,7 @@ describe("send", () => {
     ["status 99", [{ result: { tag: "reply", ...reply, status: 99 } }]],
     ["status 600", [{ result: { tag: "reply", ...reply, status: 600 } }]],
     ["a fractional status", [{ result: { tag: "reply", ...reply, status: 200.5 } }]],
+    ["a NaN status", [{ result: { tag: "reply", ...reply, status: Number.NaN } }]],
     ["a string status", [{ result: { tag: "reply", ...reply, status: "200" } }]],
     ["a numeric content type", [{ result: { tag: "reply", ...reply, contentType: 1 } }]],
     ["a numeric retry hint", [{ result: { tag: "reply", ...reply, retryAfter: 120 } }]],
@@ -452,23 +471,6 @@ describe("send", () => {
         expect(["reply", "signedOut", "failed"]).toContain(exchange.kind);
       }),
     );
-  });
-
-  it("gives up after 30 s on a call that never settles, and clears its timer", async () => {
-    vi.useFakeTimers();
-    const browser = browserWith(() => new Promise(() => undefined));
-    const pending = send(browser, 1, preferencesRequest);
-    let settled = false;
-    void pending.then(() => {
-      settled = true;
-    });
-    await vi.advanceTimersByTimeAsync(29_999);
-    expect(settled).toBe(false);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(settled).toBe(true);
-    expect(await pending).toEqual({ kind: "failed", cause: "frozenOrTimedOut" });
-    expect(browser.tabs.get).not.toHaveBeenCalled();
-    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("keeps the 30 s limit when naming the cause hangs too", async () => {

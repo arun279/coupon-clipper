@@ -93,7 +93,7 @@ const pageFailures = new Map<unknown, Exchange>([
   ["offOrigin", failed("offPage")],
   ["timeout", failed("frozenOrTimedOut")],
   ["network", failed("network")],
-]);
+] satisfies [PageResult["tag"], Exchange][]);
 
 const toReply = (result: unknown): Reply | undefined => {
   const status = at(result, "status");
