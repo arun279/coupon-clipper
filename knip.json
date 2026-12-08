@@ -5,6 +5,7 @@
   "ignoreBinaries": [
     "actionlint",
     "betterleaks",
+    "java",
     "jq",
     "osv-scanner",
     "opengrep",

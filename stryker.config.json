@@ -3,7 +3,12 @@
   "plugins": ["@stryker-mutator/vitest-runner"],
   "testRunner": "vitest",
   "tsconfigFile": "stryker.tsconfig.missing.json",
-  "mutate": ["src/**/*.ts", "scripts/mutation-score.ts", "scripts/tla-comments.ts"],
+  "mutate": [
+    "src/**/*.ts",
+    "scripts/mutation-score.ts",
+    "scripts/tla-comments.ts",
+    "scripts/tlc-verdict.ts"
+  ],
   "reporters": ["clear-text", "json"],
   "clearTextReporter": { "reportScoreTable": false },
   "jsonReporter": { "fileName": "reports/mutation/mutation.json" },
