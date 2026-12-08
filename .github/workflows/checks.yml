@@ -11,6 +11,8 @@ jobs:
   gates:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      coverage: ${{ steps.metrics.outputs.summary }}
     permissions:
       contents: read
     steps:
@@ -21,12 +23,17 @@ jobs:
         with:
           tools: shfmt shellcheck actionlint zizmor
       - run: pnpm check
+      - id: metrics
+        if: ${{ !cancelled() }}
+        run: node scripts/emit-metrics.ts coverage
       - if: github.event_name == 'push'
         run: pnpm fuzz
 
   mutation:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    outputs:
+      mutation: ${{ steps.metrics.outputs.summary }}
     permissions:
       contents: read
     steps:
@@ -41,6 +48,9 @@ jobs:
           restore-keys: stryker-${{ hashFiles('pnpm-lock.yaml', 'stryker.config.json', 'vitest.config.ts') }}-
       - run: pnpm exec stryker run --incremental ${{ github.event_name == 'push' && '--force' || '' }}
       - run: node scripts/check-mutation.ts
+      - id: metrics
+        if: ${{ !cancelled() }}
+        run: node scripts/emit-metrics.ts mutation
 
   security:
     runs-on: ubuntu-24.04
@@ -95,3 +105,44 @@ jobs:
       - env:
           RESULT: ${{ needs.model-shard.result }}
         run: test "$RESULT" = success
+
+  scorecard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    needs: [gates, mutation, security, model]
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+      - id: render
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GATES_RESULT: ${{ needs.gates.result }}
+          MUTATION_RESULT: ${{ needs.mutation.result }}
+          SECURITY_RESULT: ${{ needs.security.result }}
+          MODEL_RESULT: ${{ needs.model.result }}
+          COVERAGE_JSON: ${{ needs.gates.outputs.coverage }}
+          MUTATION_JSON: ${{ needs.mutation.outputs.mutation }}
+          OUTPUT_FILE: ${{ runner.temp }}/scorecard.md
+        run: node scripts/render-scorecard.ts
+      - if: github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: scripts/post-scorecard.sh "$REPO" "$PR" "$RUNNER_TEMP/scorecard.md"
+      - env:
+          GATES: ${{ needs.gates.result }}
+          MUTATION: ${{ needs.mutation.result }}
+          SECURITY: ${{ needs.security.result }}
+          MODEL: ${{ needs.model.result }}
+          SCORECARD: ${{ steps.render.outputs.status }}
+        run: scripts/check-job-results.sh "$GATES" "$MUTATION" "$SECURITY" "$MODEL" "$SCORECARD"

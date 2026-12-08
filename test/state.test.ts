@@ -1,5 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { worstCaseState } from "../scripts/state-fixture.ts";
+import { WORST_CASE_STATE_LIMIT } from "../scripts/thresholds.ts";
 import { isMark } from "../src/marks.ts";
 import {
   advanceSweep,
@@ -156,42 +158,9 @@ describe("parseState", () => {
   });
 
   it("fits the largest state it accepts in under 1 KB, including 24-character savings amounts", () => {
-    const most = {
-      total: 9999,
-      done: 9999,
-      clipped: 9999,
-      cardTotal: 1.2345678901234567e-6,
-      boostSkipped: 9999,
-    };
-    const result = {
-      ...most,
-      outcome: "blocked",
-      endedAt: Number.MAX_SAFE_INTEGER - LOCK_LIMIT_MS,
-      retryAt: Number.MAX_SAFE_INTEGER,
-      seen: false,
-    };
-    const largest = {
-      schema: 1,
-      run: {
-        mark: `cc-${"0".repeat(8)}-0000-4000-8000-${"0".repeat(12)}`,
-        startedAt: Number.MAX_SAFE_INTEGER,
-        clipAt: Number.MAX_SAFE_INTEGER,
-        stop: false,
-        outcome: result,
-        progress: most,
-      },
-      last: result,
-      sweep: Array.from(
-        { length: 4 },
-        (_, index) => `cc-${String(index).repeat(8)}-0000-4000-8000-${"0".repeat(12)}`,
-      ),
-      resweep: Array.from(
-        { length: 4 },
-        (_, index) => `cc-${String(index + 4).repeat(8)}-0000-4000-8000-${"0".repeat(12)}`,
-      ),
-    };
+    const largest = worstCaseState();
     expect(parseState(largest)).toEqual(largest);
-    expect(JSON.stringify(largest).length).toBeLessThan(1000);
+    expect(Buffer.byteLength(JSON.stringify(largest), "utf8")).toBeLessThan(WORST_CASE_STATE_LIMIT);
   });
 
   it("reads anything that is not a record of this schema as an empty state", () => {

@@ -1,10 +1,13 @@
+import { isObject } from "../src/shape.ts";
+
 const namedViolation = /Error: (?:Invariant|Action property) (\w+) is violated\./;
 const actionCoverage =
   /^<(\w+) line \d+, col \d+ to line \d+, col \d+ of module (\w+)>: (\d+):(\d+)/;
-const specPattern = /^SPECIFICATION\s+(\S+)/m;
-const numericConstant = /^\s*([A-Za-z]\w*)\s*=\s*(\d+)\s*$/;
-const disabledConstant = /DisabledScenarios\s*=\s*\{([^}]*)\}/;
-const quotedName = /^"([^"]+)"$/;
+const specLine = /^SPECIFICATION ([A-Za-z]\w*)$/;
+const numericLine = /^([A-Za-z]\w*) = (\d+)$/;
+const disabledLine = /^DisabledScenarios = \{([^}]*)\}$/;
+const quotedScenario = /^"([A-Za-z]\w*)"$/;
+const checkNameLine = /^[A-Z](?=.*[a-z])[A-Za-z0-9_]*$/;
 const javaVersion = /version "(\d+)(?:\.|")/;
 const livenessOperator = /~>|(?<!<)<>(?!>)/;
 const topLevelDef = /^([A-Za-z]\w*)\s*==/;
@@ -17,36 +20,6 @@ export const MODEL_GROUPS = [
   "mutants-controls",
 ] as const;
 
-const TLC_KEYWORDS = new Set([
-  "SPECIFICATION",
-  "CONSTANT",
-  "CONSTANTS",
-  "INVARIANT",
-  "INVARIANTS",
-  "PROPERTY",
-  "PROPERTIES",
-  "INIT",
-  "NEXT",
-  "SYMMETRY",
-  "VIEW",
-  "CONSTRAINT",
-  "CONSTRAINTS",
-  "ACTION_CONSTRAINT",
-  "ACTION_CONSTRAINTS",
-  "CHECK_DEADLOCK",
-  "ALIAS",
-  "POSTCONDITION",
-]);
-
-const RESTRICTED_DESIGN_KEYWORDS = new Set([
-  "CONSTRAINT",
-  "CONSTRAINTS",
-  "ACTION_CONSTRAINT",
-  "ACTION_CONSTRAINTS",
-  "INIT",
-  "NEXT",
-]);
-
 const UPPER_BOUNDS = [
   "Coupons",
   "MaxInFlight",
@@ -56,10 +29,20 @@ const UPPER_BOUNDS = [
   "TabSlots",
 ] as const;
 
+type NumericConstant = (typeof UPPER_BOUNDS)[number] | "RefuseLimit";
+
+export type ConfigNumbers = Readonly<Record<NumericConstant, number>>;
+
+const NUMERIC_CONSTANTS: ReadonlySet<string> = new Set([...UPPER_BOUNDS, "RefuseLimit"]);
+
+const SECTION_HEADINGS = new Set(["CONSTANTS", "INVARIANTS", "PROPERTIES"]);
+
 export type ConfigSummary = {
   spec: string;
+  invariants: readonly string[];
+  properties: readonly string[];
   checks: ReadonlySet<string>;
-  numbers: Readonly<Record<string, number>>;
+  numbers: ConfigNumbers;
   disabled: ReadonlySet<string>;
 };
 
@@ -81,76 +64,144 @@ export const parseCli = (args: readonly string[], envGroup: string | undefined):
   return { controlsOnly: args.includes("--controls"), group, selected };
 };
 
-const sectionOf = (config: string, headings: readonly string[]): readonly string[] => {
-  const tokens = config.trim().split(/\s+/);
-  const items: string[] = [];
-  let active = false;
-  for (const token of tokens) {
-    if (TLC_KEYWORDS.has(token)) {
-      active = headings.includes(token);
-      continue;
-    }
-    if (active) {
-      items.push(token);
-    }
+const parseDisabledSet = (inner: string): Set<string> | undefined => {
+  const disabled = new Set<string>();
+  const trimmed = inner.trim();
+  if (trimmed === "") {
+    return disabled;
   }
-  return items;
+  for (const part of trimmed.split(",")) {
+    const scenario = quotedScenario.exec(part.trim())?.[1];
+    if (scenario === undefined || disabled.has(scenario)) {
+      return undefined;
+    }
+    disabled.add(scenario);
+  }
+  return disabled;
 };
 
-export const invariantsOf = (config: string): readonly string[] =>
-  sectionOf(config, ["INVARIANT", "INVARIANTS"]);
-
-export const propertiesOf = (config: string): readonly string[] =>
-  sectionOf(config, ["PROPERTY", "PROPERTIES"]);
-
-export const hasRestrictedSection = (config: string): boolean =>
-  config
-    .trim()
-    .split(/\s+/)
-    .some((token) => RESTRICTED_DESIGN_KEYWORDS.has(token));
-
-export const specOf = (config: string): string => specPattern.exec(config)?.[1] ?? "";
-
-export const summarizeConfig = (config: string): ConfigSummary => {
-  const numbers: Record<string, number> = {};
-  for (const line of config.split(/\r?\n/)) {
-    const match = numericConstant.exec(line);
-    if (match !== null) {
-      numbers[String(match[1])] = Number(match[2]);
+const readConstantLine = (
+  line: string,
+  numbers: Record<string, number>,
+  disabled: Set<string> | undefined,
+): Set<string> | false | undefined => {
+  const numeric = numericLine.exec(line);
+  if (numeric !== null) {
+    const name = String(numeric[1]);
+    if (!NUMERIC_CONSTANTS.has(name) || name in numbers) {
+      return false;
     }
+    numbers[name] = Number(numeric[2]);
+    return disabled;
   }
-  const disabledBlock = disabledConstant.exec(config)?.[1] ?? "";
-  const disabled = new Set<string>();
-  for (const entry of disabledBlock.split(",")) {
-    const scenario = quotedName.exec(entry.trim())?.[1];
-    if (scenario !== undefined) {
-      disabled.add(scenario);
+  const disabledMatch = disabledLine.exec(line);
+  if (disabledMatch === null || disabled !== undefined) {
+    return false;
+  }
+  return parseDisabledSet(String(disabledMatch[1])) ?? false;
+};
+
+const toConfigNumbers = (raw: Readonly<Record<string, number>>): ConfigNumbers | undefined => {
+  const { Coupons, MaxInFlight, RefuseLimit, MaxKills, MaxFaults, MaxPresses, TabSlots } = raw;
+  if (
+    Coupons === undefined ||
+    MaxInFlight === undefined ||
+    RefuseLimit === undefined ||
+    MaxKills === undefined ||
+    MaxFaults === undefined ||
+    MaxPresses === undefined ||
+    TabSlots === undefined
+  ) {
+    return undefined;
+  }
+  return { Coupons, MaxInFlight, RefuseLimit, MaxKills, MaxFaults, MaxPresses, TabSlots };
+};
+
+interface ConfigBuilder {
+  readonly seenSections: Set<string>;
+  section: string;
+  readonly rawNumbers: Record<string, number>;
+  disabled: Set<string> | undefined;
+  readonly invariants: string[];
+  readonly properties: string[];
+}
+
+const applyConfigLine = (state: ConfigBuilder, line: string): boolean => {
+  if (SECTION_HEADINGS.has(line)) {
+    if (state.seenSections.has(line)) {
+      return false;
     }
+    state.seenSections.add(line);
+    state.section = line;
+    return true;
+  }
+  if (state.section === "CONSTANTS") {
+    const nextDisabled = readConstantLine(line, state.rawNumbers, state.disabled);
+    if (nextDisabled === false) {
+      return false;
+    }
+    state.disabled = nextDisabled;
+    return true;
+  }
+  if (
+    (state.section === "INVARIANTS" || state.section === "PROPERTIES") &&
+    checkNameLine.test(line)
+  ) {
+    (state.section === "INVARIANTS" ? state.invariants : state.properties).push(line);
+    return true;
+  }
+  return false;
+};
+
+export const parseConfig = (config: string): ConfigSummary | undefined => {
+  const lines = config
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+  const spec = specLine.exec(lines[0] ?? "")?.[1];
+  if (spec === undefined) {
+    return undefined;
+  }
+  const state: ConfigBuilder = {
+    seenSections: new Set(),
+    section: "",
+    rawNumbers: {},
+    disabled: undefined,
+    invariants: [],
+    properties: [],
+  };
+  if (!lines.slice(1).every((line) => applyConfigLine(state, line))) {
+    return undefined;
+  }
+  const numbers = toConfigNumbers(state.rawNumbers);
+  if (state.disabled === undefined || state.invariants.length === 0 || numbers === undefined) {
+    return undefined;
   }
   return {
-    spec: specOf(config),
-    checks: new Set([...invariantsOf(config), ...propertiesOf(config)]),
+    spec,
+    invariants: state.invariants,
+    properties: state.properties,
+    checks: new Set([...state.invariants, ...state.properties]),
     numbers,
-    disabled,
+    disabled: state.disabled,
   };
 };
 
 const bindsInFlightCap = (summary: ConfigSummary): boolean =>
-  (summary.numbers.Coupons ?? 0) > (summary.numbers.MaxInFlight ?? 0);
+  summary.numbers.Coupons > summary.numbers.MaxInFlight;
 
 export const subsumes = (design: ConfigSummary, mutant: ConfigSummary, target: string): boolean => {
-  if (!design.checks.has(target)) {
+  const sameSection = mutant.invariants.includes(target)
+    ? design.invariants.includes(target)
+    : mutant.properties.includes(target) && design.properties.includes(target);
+  if (!sameSection) {
     return false;
   }
   if (target === "HealthyWorkerAnswers" && design.spec !== "HealthySpec") {
     return false;
   }
-  const upperOk = UPPER_BOUNDS.every(
-    (key) => (design.numbers[key] ?? -1) >= (mutant.numbers[key] ?? 0),
-  );
-  const refuseOk =
-    (design.numbers.RefuseLimit ?? Number.POSITIVE_INFINITY) <=
-    (mutant.numbers.RefuseLimit ?? Number.POSITIVE_INFINITY);
+  const upperOk = UPPER_BOUNDS.every((key) => design.numbers[key] >= mutant.numbers[key]);
+  const refuseOk = design.numbers.RefuseLimit <= mutant.numbers.RefuseLimit;
   const capOk = target !== "BoundedInFlight" || bindsInFlightCap(design);
   const scenariosOk = [...design.disabled].every((scenario) => mutant.disabled.has(scenario));
   return upperOk && refuseOk && capOk && scenariosOk;
@@ -186,9 +237,13 @@ export const parseJavaMajor = (versionOutput: string): number | undefined => {
   return match === null ? undefined : Number(match[1]);
 };
 
-export const verdictOf = (output: string, properties: readonly string[]): readonly string[] => {
-  if (output.includes("Model checking completed. No error has been found.")) {
-    return ["pass"];
+export const verdictOf = (
+  output: string,
+  properties: readonly string[],
+  exitCode: number | null,
+): readonly string[] => {
+  if (exitCode === 0) {
+    return output.includes("Model checking completed. No error has been found.") ? ["pass"] : [];
   }
   if (output.includes("Error: Temporal properties were violated.")) {
     return properties.length === 1 ? [...properties] : [];
@@ -221,6 +276,20 @@ export const missingTargets = (
   declared: ReadonlySet<string>,
   targeted: ReadonlySet<string>,
 ): string[] => [...declared].filter((name) => !targeted.has(name));
+
+export const parseExpectations = (raw: unknown): Record<string, string> | undefined => {
+  if (!isObject(raw) || Array.isArray(raw)) {
+    return undefined;
+  }
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (typeof value !== "string") {
+      return undefined;
+    }
+    result[key] = value;
+  }
+  return result;
+};
 
 export const controlConfig = (cfgText: string, expected: string): string =>
   cfgText.replace(
