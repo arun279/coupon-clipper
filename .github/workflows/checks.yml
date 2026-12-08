@@ -59,3 +59,39 @@ jobs:
       - run: pnpm vulnerabilities
       - run: pnpm signatures
       - run: pnpm sast
+
+  model-shard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [liveness-core, liveness-popup, safety, mutants-controls]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: $/.github/actions/setup
+        with:
+          tools: tla2tools
+      - env:
+          MODEL_GROUP: ${{ matrix.group }}
+        run: pnpm model
+
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    needs: [model-shard]
+    if: ${{ always() }}
+    permissions:
+      contents: read
+    steps:
+      - env:
+          RESULT: ${{ needs.model-shard.result }}
+        run: test "$RESULT" = success

@@ -17,7 +17,7 @@ extract() {
 
 lines() {
   (cd "$1" && scc --no-cocomo --by-file --format json --not-match 'pnpm-lock\.yaml' .) | jq '
-    [.[].Files[] | {area: (if (.Location | startswith("src/")) then "product" elif (.Location | startswith("test/fixtures/")) then "test fixtures" elif (.Location | startswith("test/")) then "tests" else "tooling" end), Code}]
+    [.[].Files[] | {area: (if (.Location | startswith("src/")) then "product" elif (.Location | startswith("model/")) then "model" elif (.Location | startswith("test/fixtures/")) then "test fixtures" elif (.Location | startswith("test/")) then "tests" else "tooling" end), Code}]
     | group_by(.area)
     | map({"\(.[0].area) code lines": (map(.Code) | add)})
     | add // {}'
