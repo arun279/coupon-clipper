@@ -10,7 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { at } from "../src/shape.ts";
 import {
   actionHitsOf,
@@ -25,9 +25,11 @@ import {
   parseCli,
   parseExpectations,
   parseJavaMajor,
+  parseJavapKeywords,
   propertiesOf,
   subsumes,
   summarizeConfig,
+  TLC_KEYWORDS,
   unfiredFromCoverage,
   verdictOf,
 } from "./tlc-verdict.ts";
@@ -35,6 +37,7 @@ import {
 const TOOLS_MANIFEST = ".github/actions/setup/tools.json";
 const TLA_MODULES = ["Types.tla", "Clipper.tla", "Mutants.tla"];
 const STRUCTURAL_INVARIANTS = new Set(["TypeOK", "OpenHasFreeTab"]);
+const DEFINED_IN_TYPES = new Set(["TypeOK"]);
 const POPUP_LIVENESS = new Set(["DesignPopupLiveness", "DesignHealthyWorker"]);
 const GROUPS = new Set<string>(MODEL_GROUPS);
 const MIN_JAVA_MAJOR = 21;
@@ -104,6 +107,27 @@ const clipperSource = readFileSync("model/Clipper.tla", "utf8");
 const livenessProperties = livenessNamesOf(clipperSource);
 const definedProperties = definedPropertiesOf(clipperSource);
 
+const verifyTlcKeywords = (): boolean => {
+  const javap = java === "java" ? "javap" : join(dirname(java), "javap");
+  const probe = spawnSync(javap, ["-cp", jar, "-c", "tlc2.tool.impl.ModelConfig"], {
+    encoding: "utf8",
+  });
+  if (probe.status !== 0) {
+    process.stderr.write(`FAIL javap could not inspect ModelConfig: ${probe.stderr}\n`);
+    return false;
+  }
+  const actual = parseJavapKeywords(probe.stdout);
+  const missing = [...actual].filter((kw) => !TLC_KEYWORDS.has(kw));
+  const extra = [...TLC_KEYWORDS].filter((kw) => !actual.has(kw));
+  if (actual.size === 0 || missing.length > 0 || extra.length > 0) {
+    process.stderr.write(
+      `FAIL TLC_KEYWORDS drift against jar: missing=[${missing.join(", ")}] extra=[${extra.join(", ")}]\n`,
+    );
+    return false;
+  }
+  return true;
+};
+
 const runSany = (): boolean => {
   const { status, stdout, stderr } = spawnSync(
     java,
@@ -165,7 +189,9 @@ const singleDesignProblems = (
 ): string[] => [
   ...(expected === "pass" ? [] : [`${name} must expect "pass", got "${expected}"`]),
   ...(hasRestrictedSection(rawText)
-    ? [`${name} must not declare VIEW, SYMMETRY, CONSTRAINT, ACTION_CONSTRAINT, INIT, or NEXT`]
+    ? [
+        `${name} must not declare operator overrides (<-) or VIEW, SYMMETRY, TYPE, TYPE_CONSTRAINT, CONSTRAINT, ACTION_CONSTRAINT, INIT, or NEXT`,
+      ]
     : []),
   ...[...STRUCTURAL_INVARIANTS]
     .filter((required) => !summary.checks.has(required))
@@ -206,7 +232,7 @@ const designManifestProblems = (
     );
   }
   const missingDefinitions = [...allDeclared].filter(
-    (name) => name !== "TypeOK" && !definedProperties.has(name),
+    (name) => !DEFINED_IN_TYPES.has(name) && !definedProperties.has(name),
   );
   if (missingDefinitions.length > 0) {
     problems.push(
@@ -475,7 +501,7 @@ if (selectedGroup !== undefined && !GROUPS.has(selectedGroup)) {
 } else if (unknownConfigs.length > 0) {
   process.stderr.write(`FAIL unknown config(s): ${unknownConfigs.join(", ")}\n`);
   process.exitCode = 1;
-} else if (!validateManifest(expectations) || !runSany()) {
+} else if (!verifyTlcKeywords() || !validateManifest(expectations) || !runSany()) {
   process.exitCode = 1;
 } else {
   const ok = controlsOnly

@@ -7,6 +7,39 @@ import { at, isObject } from "../src/shape.ts";
 const workflowFiles = readdirSync(".github/workflows").map((name) => `.github/workflows/${name}`);
 const files = [...workflowFiles, ".github/actions/setup/action.yml"];
 
+interface JobEntry {
+  readonly id: string;
+  readonly job: unknown;
+  readonly needed: readonly string[];
+}
+
+interface AllowedGateJob {
+  readonly condition: string;
+  readonly needs: readonly string[];
+  readonly extraEnv: ReadonlyArray<readonly [string, string]>;
+}
+
+const expr = (body: string) => `\${{ ${body} }}`;
+
+const ALLOWED_GATE_JOBS = new Map<string, AllowedGateJob>([
+  [
+    ".github/workflows/checks.yml:model",
+    {
+      condition: expr("always()"),
+      needs: ["model-shard"],
+      extraEnv: [],
+    },
+  ],
+  [
+    ".github/workflows/checks.yml:scorecard",
+    {
+      condition: expr("!cancelled() && github.event_name == 'pull_request'"),
+      needs: ["gates", "mutation", "security", "model"],
+      extraEnv: [["SCORECARD", expr("steps.render.outputs.status")]],
+    },
+  ],
+]);
+
 const runsIn = (path: string): string[] => {
   const document: unknown = parse(readFileSync(path, "utf8"));
   const jobs = at(document, "jobs");
@@ -32,32 +65,52 @@ const neededJobsOf = (job: unknown): string[] => {
     : [];
 };
 
-const gatedJobsIn = (path: string): Array<{ id: string; job: unknown; needed: string[] }> => {
+const jobsIn = (path: string): JobEntry[] => {
   const document: unknown = parse(readFileSync(path, "utf8"));
   const jobs = at(document, "jobs");
   if (!isObject(jobs)) {
     return [];
   }
-  return Object.entries(jobs)
-    .map(([name, job]) => ({ id: `${path}:${name}`, job, needed: neededJobsOf(job) }))
-    .filter(({ needed }) => needed.length > 0);
+  return Object.entries(jobs).map(([name, job]) => ({
+    id: `${path}:${name}`,
+    job,
+    needed: neededJobsOf(job),
+  }));
 };
 
-const verifiesAllNeeded = (step: unknown, needed: readonly string[]): boolean => {
+const isStrictVerifyStep = (step: unknown, spec: AllowedGateJob): boolean => {
+  if (!isObject(step)) {
+    return false;
+  }
+  const keys = Object.keys(step).sort();
+  if (keys.length !== 2 || keys[0] !== "env" || keys[1] !== "run") {
+    return false;
+  }
   const env = at(step, "env");
   const run = at(step, "run");
   if (!isObject(env) || typeof run !== "string") {
     return false;
   }
-  const vars = needed.map((dep) => {
+  const neededVars = spec.needs.map((dep) => {
     const target = `\${{ needs.${dep}.result }}`;
     const match = Object.entries(env).find(([, value]) => value === target);
     return match?.[0];
   });
-  if (vars.some((name) => name === undefined)) {
+  if (neededVars.some((name) => name === undefined)) {
     return false;
   }
-  const bound = vars.filter((name): name is string => name !== undefined);
+  for (const [key, expected] of spec.extraEnv) {
+    if (env[key] !== expected) {
+      return false;
+    }
+  }
+  const bound = [
+    ...neededVars.filter((name): name is string => name !== undefined),
+    ...spec.extraEnv.map(([key]) => key),
+  ];
+  if (Object.keys(env).length !== bound.length) {
+    return false;
+  }
   if (bound.length === 1 && run.trim() === `test "$${bound[0]}" = success`) {
     return true;
   }
@@ -73,23 +126,30 @@ describe("workflow steps", () => {
     expect(runs.filter((run) => /[\n;|&]/.test(shellOf(run)))).toEqual([]);
   });
 
-  it("requires every job with needs to use always() and verify each needed job result", () => {
-    const gated = workflowFiles.flatMap(gatedJobsIn);
-    for (const { job, needed } of gated) {
-      const condition = at(job, "if");
-      expect(typeof condition === "string" && /\balways\(\)/.test(condition)).toBe(true);
-      expect(typeof condition === "string" && /\bfalse\b/.test(condition)).toBe(false);
+  it("forbids continue-on-error or defaults on jobs and pins every needs-gated job strictly", () => {
+    for (const path of workflowFiles) {
+      expect(at(parse(readFileSync(path, "utf8")), "defaults")).toBeUndefined();
+    }
+    const allJobs = workflowFiles.flatMap(jobsIn);
+    for (const { job } of allJobs) {
+      expect(at(job, "continue-on-error")).toBeUndefined();
+      expect(at(job, "defaults")).toBeUndefined();
+    }
+    const gated = allJobs.filter(({ needed }) => needed.length > 0);
+    expect(gated.map(({ id }) => id).sort()).toEqual([...ALLOWED_GATE_JOBS.keys()].sort());
+    for (const { id, job, needed } of gated) {
+      const spec = ALLOWED_GATE_JOBS.get(id);
+      expect(spec).toBeDefined();
+      if (spec === undefined) {
+        continue;
+      }
+      expect(at(job, "if")).toBe(spec.condition);
+      expect(needed).toEqual(spec.needs);
       const steps = at(job, "steps");
-      expect(Array.isArray(steps) && steps.some((step) => verifiesAllNeeded(step, needed))).toBe(
+      expect(Array.isArray(steps) && steps.some((step) => isStrictVerifyStep(step, spec))).toBe(
         true,
       );
     }
-    expect(gated.map(({ id }) => id)).toEqual(
-      expect.arrayContaining([
-        ".github/workflows/checks.yml:model",
-        ".github/workflows/checks.yml:scorecard",
-      ]),
-    );
   });
 
   it("keeps the model-shard matrix in sync with MODEL_GROUPS", () => {

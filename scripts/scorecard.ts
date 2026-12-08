@@ -1,23 +1,12 @@
-import { LONGEST_WAIT_MS } from "../src/kroger.ts";
 import { at, isAmount, isObject, isWhole } from "../src/shape.ts";
 import { parseState } from "../src/state.ts";
 import { scoreOf } from "./mutation-score.ts";
-import { definedPropertiesOf } from "./tlc-verdict.ts";
-
-export const WORST_CASE_STATE_LIMIT = 1000;
-export const MUTATION_MINIMUM = 90;
-export const COVERAGE_MINIMUM = 100;
+import { COVERAGE_MINIMUM, MUTATION_MINIMUM, WORST_CASE_STATE_LIMIT } from "./thresholds.ts";
 
 export interface MetricFloor {
   readonly files: number;
   readonly lowestPct: number;
   readonly lowestFile: string;
-}
-
-export interface ModelSummary {
-  readonly designConfigs: number;
-  readonly mutantConfigs: number;
-  readonly properties: number;
 }
 
 export interface ScorecardInput {
@@ -28,8 +17,12 @@ export interface ScorecardInput {
   readonly modelResult: string;
   readonly coverage: MetricFloor | undefined;
   readonly mutation: MetricFloor | undefined;
-  readonly worstCaseStateBytes: number;
-  readonly model: ModelSummary;
+  readonly worstCaseStateBytes: number | undefined;
+}
+
+export interface ScorecardReport {
+  readonly body: string;
+  readonly ok: boolean;
 }
 
 const COVERAGE_KEYS = ["statements", "branches", "functions", "lines"] as const;
@@ -44,47 +37,21 @@ const fileCoverageMin = (entry: unknown): number | undefined => {
   return pcts.every(isPercent) ? Math.min(...pcts) : undefined;
 };
 
-export const worstCaseState = () => {
-  const most = {
-    total: 9999,
-    done: 9999,
-    clipped: 9999,
-    cardTotal: 1.2345678901234567e-6,
-    boostSkipped: 9999,
-  };
-  const result = {
-    ...most,
-    outcome: "blocked",
-    endedAt: Number.MAX_SAFE_INTEGER - LONGEST_WAIT_MS,
-    retryAt: Number.MAX_SAFE_INTEGER,
-    seen: false,
-  };
-  return {
-    schema: 1,
-    run: {
-      mark: `cc-${"0".repeat(8)}-0000-4000-8000-${"0".repeat(12)}`,
-      startedAt: Number.MAX_SAFE_INTEGER,
-      clipAt: Number.MAX_SAFE_INTEGER,
-      stop: false,
-      outcome: result,
-      progress: most,
-    },
-    last: result,
-    sweep: Array.from(
-      { length: 4 },
-      (_, index) => `cc-${String(index).repeat(8)}-0000-4000-8000-${"0".repeat(12)}`,
-    ),
-    resweep: Array.from(
-      { length: 4 },
-      (_, index) => `cc-${String(index + 4).repeat(8)}-0000-4000-8000-${"0".repeat(12)}`,
-    ),
-  };
+const floorPct = (pct: number): string =>
+  (Math.floor(Number((pct * 100).toPrecision(12))) / 100).toFixed(2);
+
+const escapeCell = (text: string): string => text.replaceAll("|", "\\|");
+
+export const measureSerializedBytes = (state: unknown): number | undefined => {
+  const input = JSON.stringify(state);
+  const parsed = JSON.stringify(parseState(state));
+  return input === parsed ? Buffer.byteLength(parsed) : undefined;
 };
 
-export const measureWorstCaseStateBytes = (): number =>
-  Buffer.byteLength(JSON.stringify(parseState(worstCaseState())), "utf8");
-
-export const summarizeCoverage = (summary: unknown, rootPrefix = ""): MetricFloor | undefined => {
+export const summarizeCoverage = (
+  summary: unknown,
+  rootPrefix: string,
+): MetricFloor | undefined => {
   if (!isObject(summary)) {
     return undefined;
   }
@@ -131,10 +98,7 @@ export const summarizeMutation = (report: unknown): MetricFloor | undefined => {
   return files > 0 ? { files, lowestPct, lowestFile } : undefined;
 };
 
-export const parseMetricFloor = (raw: string | undefined): MetricFloor | undefined => {
-  if (raw === undefined) {
-    return undefined;
-  }
+export const parseMetricFloor = (raw: string): MetricFloor | undefined => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
@@ -156,21 +120,9 @@ export const parseMetricFloor = (raw: string | undefined): MetricFloor | undefin
   return { files, lowestPct, lowestFile };
 };
 
-export const summarizeModel = (
-  expectations: Readonly<Record<string, string>>,
-  clipperSource: string,
-): ModelSummary => {
-  const names = Object.keys(expectations);
-  return {
-    designConfigs: names.filter((name) => name.startsWith("Design")).length,
-    mutantConfigs: names.filter((name) => name.startsWith("Mutant_")).length,
-    properties: definedPropertiesOf(clipperSource).size,
-  };
-};
-
 const statusOf = (ok: boolean): string => (ok ? "pass" : "FAIL");
 
-export const formatScorecard = (input: ScorecardInput): string => {
+export const formatScorecard = (input: ScorecardInput): ScorecardReport => {
   const coverageOk =
     input.gatesResult === "success" &&
     input.coverage !== undefined &&
@@ -180,7 +132,7 @@ export const formatScorecard = (input: ScorecardInput): string => {
     input.mutation !== undefined &&
     input.mutation.lowestPct >= MUTATION_MINIMUM;
   const stateOk =
-    input.gatesResult === "success" && input.worstCaseStateBytes < WORST_CASE_STATE_LIMIT;
+    input.worstCaseStateBytes !== undefined && input.worstCaseStateBytes < WORST_CASE_STATE_LIMIT;
   const modelOk = input.modelResult === "success";
   const securityOk = input.securityResult === "success";
 
@@ -189,7 +141,7 @@ export const formatScorecard = (input: ScorecardInput): string => {
       "Vitest coverage",
       input.coverage === undefined
         ? "n/a"
-        : `${input.coverage.lowestPct.toFixed(2)}% min (${input.coverage.lowestFile}, ${String(input.coverage.files)} files)`,
+        : `${floorPct(input.coverage.lowestPct)}% min (${escapeCell(input.coverage.lowestFile)}, ${String(input.coverage.files)} files)`,
       `${String(COVERAGE_MINIMUM)}% per file`,
       coverageOk,
     ],
@@ -197,27 +149,29 @@ export const formatScorecard = (input: ScorecardInput): string => {
       "Stryker mutation",
       input.mutation === undefined
         ? "n/a"
-        : `${input.mutation.lowestPct.toFixed(2)}% min (${input.mutation.lowestFile}, ${String(input.mutation.files)} files)`,
+        : `${floorPct(input.mutation.lowestPct)}% min (${escapeCell(input.mutation.lowestFile)}, ${String(input.mutation.files)} files)`,
       `>= ${String(MUTATION_MINIMUM)}% per file`,
       mutationOk,
     ],
     [
       "Stored state worst-case",
-      `${String(input.worstCaseStateBytes)} B`,
+      input.worstCaseStateBytes === undefined
+        ? "invalid"
+        : `${String(input.worstCaseStateBytes)} B`,
       `< ${String(WORST_CASE_STATE_LIMIT)} B`,
       stateOk,
     ],
     [
       "TLA+ formal model",
-      `${String(input.model.designConfigs)} design, ${String(input.model.mutantConfigs)} mutant, ${String(input.model.mutantConfigs)} control, ${String(input.model.properties)} properties`,
+      modelOk ? "all configs, properties, actions" : input.modelResult,
       "100% pass, 0 unfired",
       modelOk,
     ],
-    ["Security", input.securityResult, "0 findings", securityOk],
+    ["Security", securityOk ? "0 findings" : input.securityResult, "0 findings", securityOk],
   ];
 
-  return [
-    `Gated scorecard for ${input.sha.slice(0, 7)}`,
+  const body = [
+    `Gated scorecard for ${input.sha.slice(0, 7)} (PR merge commit)`,
     "",
     "| Gate | Measured | Limit | Status |",
     "| --- | --- | --- | --- |",
@@ -226,4 +180,6 @@ export const formatScorecard = (input: ScorecardInput): string => {
     ),
     "",
   ].join("\n");
+
+  return { body, ok: rows.every(([, , , ok]) => ok) };
 };

@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { WORST_CASE_STATE_LIMIT, worstCaseState } from "../scripts/scorecard.ts";
+import { worstCaseState } from "../scripts/state-fixture.ts";
+import { WORST_CASE_STATE_LIMIT } from "../scripts/thresholds.ts";
 import { isMark } from "../src/marks.ts";
 import {
   advanceSweep,

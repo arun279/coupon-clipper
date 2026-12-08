@@ -12,6 +12,7 @@ import {
   parseCli,
   parseExpectations,
   parseJavaMajor,
+  parseJavapKeywords,
   propertiesOf,
   specOf,
   subsumes,
@@ -108,7 +109,21 @@ describe("invariantsOf, propertiesOf, specOf, and hasRestrictedSection", () => {
       const cfg = `INVARIANTS\nTypeOK\n${kw}\nAfterKeyword\n`;
       expect(invariantsOf(cfg)).toEqual(["TypeOK"]);
     }
+    expect(invariantsOf('CONSTANTS\nDisabledScenarios = {"a"}INVARIANTS\nTypeOK\n')).toEqual([
+      "TypeOK",
+    ]);
+    expect(invariantsOf("")).toEqual([]);
     expect(hasRestrictedSection("SPECIFICATION Spec\nINVARIANTS\nTypeOK\n")).toBe(false);
+    expect(hasRestrictedSection("")).toBe(false);
+    expect(
+      hasRestrictedSection('CONSTANTS\nDisabledScenarios = {"VIEW", "<-"}\nINVARIANTS\nTypeOK\n'),
+    ).toBe(false);
+    expect(hasRestrictedSection("CONSTANTS\nOneRunTab <- TRUE\n")).toBe(true);
+    expect(
+      hasRestrictedSection('CONSTANTS\nDisabledScenarios = {"MultiPage"}VIEW WorkerIdle\n'),
+    ).toBe(true);
+    expect(hasRestrictedSection('CONSTANTS\nDisabledScenarios = {"a"}SYMMETRY Sym\n')).toBe(true);
+    expect(hasRestrictedSection("CONSTANTS\nDisabledScenarios = {}CONSTRAINT Foo\n")).toBe(true);
     for (const restricted of [
       "CONSTRAINT",
       "CONSTRAINTS",
@@ -116,11 +131,29 @@ describe("invariantsOf, propertiesOf, specOf, and hasRestrictedSection", () => {
       "ACTION_CONSTRAINTS",
       "VIEW",
       "SYMMETRY",
+      "TYPE",
+      "TYPE_CONSTRAINT",
       "INIT",
       "NEXT",
     ]) {
       expect(hasRestrictedSection(`SPECIFICATION Spec\n${restricted}\nFoo\n`)).toBe(true);
     }
+  });
+
+  it("extracts ModelConfig.ALL_KEYWORDS from javap bytecode output", () => {
+    const sample = [
+      "public void parse();",
+      "  1: anewarray #44 // class java/lang/String",
+      "  4: ldc #10 // String TRUE",
+      "static {};",
+      "  2: anewarray #44 // class java/lang/String",
+      "  7: ldc #14 // String CONSTANT",
+      " 12: ldc #16 // String VIEW",
+      " 17: ldc #17 // String TYPE_CONSTRAINT",
+      " 20: putstatic #117 // Field ALL_KEYWORDS:[Ljava/lang/String;",
+    ].join("\n");
+    expect([...parseJavapKeywords(sample)].sort()).toEqual(["CONSTANT", "TYPE_CONSTRAINT", "VIEW"]);
+    expect(parseJavapKeywords("unrelated output")).toEqual(new Set());
   });
 });
 

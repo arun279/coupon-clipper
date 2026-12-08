@@ -1,4 +1,5 @@
 import { defineConfig } from "vitest/config";
+import { COVERAGE_MINIMUM } from "./scripts/thresholds.ts";
 
 const timeLimit =
   process.env.STRYKER_MUTATOR_WORKER === undefined
@@ -7,7 +8,12 @@ const timeLimit =
       : 5000
     : 0;
 
-const fullCoverage = { statements: 100, branches: 100, functions: 100, lines: 100 };
+const fullCoverage = {
+  statements: COVERAGE_MINIMUM,
+  branches: COVERAGE_MINIMUM,
+  functions: COVERAGE_MINIMUM,
+  lines: COVERAGE_MINIMUM,
+};
 
 export default defineConfig({
   test: {

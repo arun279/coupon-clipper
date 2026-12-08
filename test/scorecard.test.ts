@@ -1,28 +1,25 @@
+import { spawnSync } from "node:child_process";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  COVERAGE_MINIMUM,
   formatScorecard,
-  MUTATION_MINIMUM,
-  measureWorstCaseStateBytes,
+  measureSerializedBytes,
   parseMetricFloor,
   summarizeCoverage,
-  summarizeModel,
   summarizeMutation,
-  WORST_CASE_STATE_LIMIT,
-  worstCaseState,
 } from "../scripts/scorecard.ts";
+import { worstCaseState } from "../scripts/state-fixture.ts";
+import {
+  COVERAGE_MINIMUM,
+  MUTATION_MINIMUM,
+  WORST_CASE_STATE_LIMIT,
+} from "../scripts/thresholds.ts";
 
-describe("measureWorstCaseStateBytes", () => {
-  it("measures the largest valid serialized state strictly under 1000 bytes", () => {
+describe("measureSerializedBytes", () => {
+  it("returns byte length when parseState accepts the state identically and undefined when damaged", () => {
     const state = worstCaseState();
-    expect(state.sweep).toHaveLength(4);
-    expect(state.resweep).toHaveLength(4);
-    expect(state.run.stop).toBe(false);
-    expect(state.last.seen).toBe(false);
-    const bytes = measureWorstCaseStateBytes();
-    expect(bytes).toBe(Buffer.byteLength(JSON.stringify(state), "utf8"));
-    expect(bytes).toBeGreaterThan(800);
-    expect(bytes).toBeLessThan(WORST_CASE_STATE_LIMIT);
+    expect(measureSerializedBytes(state)).toBe(Buffer.byteLength(JSON.stringify(state)));
+    expect(measureSerializedBytes({ ...state, schema: 2 })).toBeUndefined();
   });
 });
 
@@ -51,7 +48,9 @@ describe("summarizeCoverage", () => {
       lowestPct: 95.5,
       lowestFile: "src/b.ts",
     });
-    expect(summarizeCoverage({ "/repo/src/a.ts": { ...full, statements: { pct: 0 } } })).toEqual({
+    expect(
+      summarizeCoverage({ "/repo/src/a.ts": { ...full, statements: { pct: 0 } } }, ""),
+    ).toEqual({
       files: 1,
       lowestPct: 0,
       lowestFile: "/repo/src/a.ts",
@@ -73,15 +72,21 @@ describe("summarizeCoverage", () => {
   });
 
   it("rejects non-objects, empty summaries, and malformed or out-of-range percentages", () => {
-    expect(summarizeCoverage(null)).toBeUndefined();
-    expect(summarizeCoverage({})).toBeUndefined();
-    expect(summarizeCoverage({ total: full })).toBeUndefined();
-    expect(summarizeCoverage({ "src/a.ts": { ...full, statements: { pct: -1 } } })).toBeUndefined();
-    expect(summarizeCoverage({ "src/a.ts": { ...full, branches: { pct: 101 } } })).toBeUndefined();
+    expect(summarizeCoverage(null, "/repo/")).toBeUndefined();
+    expect(summarizeCoverage({}, "/repo/")).toBeUndefined();
+    expect(summarizeCoverage({ total: full }, "/repo/")).toBeUndefined();
     expect(
-      summarizeCoverage({ "src/a.ts": { ...full, functions: { pct: Number.NaN } } }),
+      summarizeCoverage({ "src/a.ts": { ...full, statements: { pct: -1 } } }, ""),
     ).toBeUndefined();
-    expect(summarizeCoverage({ "src/a.ts": { ...full, lines: { pct: "100" } } })).toBeUndefined();
+    expect(
+      summarizeCoverage({ "src/a.ts": { ...full, branches: { pct: 101 } } }, ""),
+    ).toBeUndefined();
+    expect(
+      summarizeCoverage({ "src/a.ts": { ...full, functions: { pct: Number.NaN } } }, ""),
+    ).toBeUndefined();
+    expect(
+      summarizeCoverage({ "src/a.ts": { ...full, lines: { pct: "100" } } }, ""),
+    ).toBeUndefined();
   });
 });
 
@@ -128,7 +133,7 @@ describe("parseMetricFloor", () => {
   it("parses valid JSON summaries and rejects invalid inputs", () => {
     const valid = { files: 10, lowestPct: 92.86, lowestFile: "scripts/tlc-verdict.ts" };
     expect(parseMetricFloor(JSON.stringify(valid))).toEqual(valid);
-    expect(parseMetricFloor(undefined)).toBeUndefined();
+    expect(parseMetricFloor("")).toBeUndefined();
     expect(parseMetricFloor("   ")).toBeUndefined();
     expect(parseMetricFloor("{broken")).toBeUndefined();
     expect(parseMetricFloor(JSON.stringify({ ...valid, files: 0 }))).toBeUndefined();
@@ -136,30 +141,6 @@ describe("parseMetricFloor", () => {
     expect(parseMetricFloor(JSON.stringify({ ...valid, lowestPct: 101 }))).toBeUndefined();
     expect(parseMetricFloor(JSON.stringify({ ...valid, lowestFile: "" }))).toBeUndefined();
     expect(parseMetricFloor(JSON.stringify({ ...valid, lowestFile: 42 }))).toBeUndefined();
-  });
-});
-
-describe("summarizeModel", () => {
-  it("counts design configs, mutant configs, and defined Clipper properties", () => {
-    const expectations = {
-      DesignA: "pass",
-      DesignB: "pass",
-      Mutant_One: "OneRunTab",
-      Mutant_Two: "EveryRunEnds",
-      Mutant_Three: "GoesQuiet",
-    };
-    const tla = [
-      "---- MODULE Clipper ----",
-      "Init == TRUE",
-      "-----------------------------------------------------------------------------",
-      "OneRunTab == TRUE",
-      "EveryRunEnds == TRUE",
-    ].join("\n");
-    expect(summarizeModel(expectations, tla)).toEqual({
-      designConfigs: 2,
-      mutantConfigs: 3,
-      properties: 2,
-    });
   });
 });
 
@@ -173,57 +154,88 @@ describe("formatScorecard", () => {
     coverage: { files: 10, lowestPct: COVERAGE_MINIMUM, lowestFile: "src/state.ts" },
     mutation: { files: 10, lowestPct: MUTATION_MINIMUM, lowestFile: "scripts/tlc-verdict.ts" },
     worstCaseStateBytes: WORST_CASE_STATE_LIMIT - 1,
-    model: { designConfigs: 13, mutantConfigs: 47, properties: 24 },
   };
 
-  it("renders a passing table when every gate meets its hard limit", () => {
-    const out = formatScorecard(passing);
-    expect(out).toBe(
+  it("renders a passing table and ok=true when every gate meets its hard limit", () => {
+    const report = formatScorecard(passing);
+    expect(report.ok).toBe(true);
+    expect(report.body).toBe(
       [
-        "Gated scorecard for 89ae88b",
+        "Gated scorecard for 89ae88b (PR merge commit)",
         "",
         "| Gate | Measured | Limit | Status |",
         "| --- | --- | --- | --- |",
         "| Vitest coverage | 100.00% min (src/state.ts, 10 files) | 100% per file | pass |",
         "| Stryker mutation | 90.00% min (scripts/tlc-verdict.ts, 10 files) | >= 90% per file | pass |",
         "| Stored state worst-case | 999 B | < 1000 B | pass |",
-        "| TLA+ formal model | 13 design, 47 mutant, 47 control, 24 properties | 100% pass, 0 unfired | pass |",
-        "| Security | success | 0 findings | pass |",
+        "| TLA+ formal model | all configs, properties, actions | 100% pass, 0 unfired | pass |",
+        "| Security | 0 findings | 0 findings | pass |",
         "",
       ].join("\n"),
     );
   });
 
-  it("marks individual rows FAIL when metrics are missing, exceed limits, or upstream jobs fail", () => {
-    const failedMetrics = formatScorecard({
+  it("returns ok=false and FAIL when a job fails even if its metric meets the limit", () => {
+    const failedGates = formatScorecard({ ...passing, gatesResult: "failure" });
+    expect(failedGates.ok).toBe(false);
+    expect(failedGates.body).toContain(
+      "| Vitest coverage | 100.00% min (src/state.ts, 10 files) | 100% per file | FAIL |",
+    );
+    expect(failedGates.body).toContain("| Stored state worst-case | 999 B | < 1000 B | pass |");
+
+    const failedMutation = formatScorecard({ ...passing, mutationResult: "failure" });
+    expect(failedMutation.ok).toBe(false);
+    expect(failedMutation.body).toContain(
+      "| Stryker mutation | 90.00% min (scripts/tlc-verdict.ts, 10 files) | >= 90% per file | FAIL |",
+    );
+  });
+
+  it("returns ok=false when metrics are missing even if upstream jobs succeeded", () => {
+    const missingCoverage = formatScorecard({ ...passing, coverage: undefined });
+    expect(missingCoverage.ok).toBe(false);
+    expect(missingCoverage.body).toContain("| Vitest coverage | n/a | 100% per file | FAIL |");
+
+    const missingMutation = formatScorecard({ ...passing, mutation: undefined });
+    expect(missingMutation.ok).toBe(false);
+    expect(missingMutation.body).toContain("| Stryker mutation | n/a | >= 90% per file | FAIL |");
+
+    const invalidState = formatScorecard({ ...passing, worstCaseStateBytes: undefined });
+    expect(invalidState.ok).toBe(false);
+    expect(invalidState.body).toContain("| Stored state worst-case | invalid | < 1000 B | FAIL |");
+  });
+
+  it("floors percentages below the threshold, escapes pipes, and marks failing gates FAIL", () => {
+    const report = formatScorecard({
       ...passing,
-      coverage: { files: 10, lowestPct: 99.9, lowestFile: "src/state.ts" },
-      mutation: { files: 10, lowestPct: 89.99, lowestFile: "scripts/tlc-verdict.ts" },
+      coverage: { files: 10, lowestPct: 99.996, lowestFile: "src/a|b.ts" },
+      mutation: { files: 10, lowestPct: 89.996, lowestFile: "scripts/x|y.ts" },
       worstCaseStateBytes: WORST_CASE_STATE_LIMIT,
       modelResult: "failure",
       securityResult: "failure",
     });
-    expect(failedMetrics).toContain(
-      "| Vitest coverage | 99.90% min (src/state.ts, 10 files) | 100% per file | FAIL |",
+    expect(report.ok).toBe(false);
+    expect(report.body).toContain(
+      "| Vitest coverage | 99.99% min (src/a\\|b.ts, 10 files) | 100% per file | FAIL |",
     );
-    expect(failedMetrics).toContain(
-      "| Stryker mutation | 89.99% min (scripts/tlc-verdict.ts, 10 files) | >= 90% per file | FAIL |",
+    expect(report.body).toContain(
+      "| Stryker mutation | 89.99% min (scripts/x\\|y.ts, 10 files) | >= 90% per file | FAIL |",
     );
-    expect(failedMetrics).toContain("| Stored state worst-case | 1000 B | < 1000 B | FAIL |");
-    expect(failedMetrics).toContain(
-      "| TLA+ formal model | 13 design, 47 mutant, 47 control, 24 properties | 100% pass, 0 unfired | FAIL |",
-    );
-    expect(failedMetrics).toContain("| Security | failure | 0 findings | FAIL |");
+    expect(report.body).toContain("| Stored state worst-case | 1000 B | < 1000 B | FAIL |");
+    expect(report.body).toContain("| TLA+ formal model | failure | 100% pass, 0 unfired | FAIL |");
+    expect(report.body).toContain("| Security | failure | 0 findings | FAIL |");
+  });
+});
 
-    const failedJobs = formatScorecard({
-      ...passing,
-      gatesResult: "failure",
-      mutationResult: "cancelled",
-      coverage: undefined,
-      mutation: undefined,
-    });
-    expect(failedJobs).toContain("| Vitest coverage | n/a | 100% per file | FAIL |");
-    expect(failedJobs).toContain("| Stryker mutation | n/a | >= 90% per file | FAIL |");
-    expect(failedJobs).toContain("| Stored state worst-case | 999 B | < 1000 B | FAIL |");
+describe("check-job-results.sh", () => {
+  const runResults = (args: readonly string[]) =>
+    spawnSync(resolve("scripts", "check-job-results.sh"), args, { encoding: "utf8" }).status;
+
+  it("exits 0 only when given one or more arguments that are all success", () => {
+    expect(runResults(["success", "success", "success", "success"])).toBe(0);
+    expect(runResults([])).toBe(1);
+    expect(runResults(["success", "failure", "success"])).toBe(1);
+    expect(runResults(["success", "skipped"])).toBe(1);
+    expect(runResults(["cancelled"])).toBe(1);
+    expect(runResults(["success", ""])).toBe(1);
   });
 });

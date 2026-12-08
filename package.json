@@ -25,7 +25,6 @@
     "vulnerabilities": "osv-scanner scan source --lockfile pnpm-lock.yaml",
     "signatures": "pnpm audit signatures",
     "sast": "opengrep scan --config security-rules.yml --error .",
-    "scorecard": "node scripts/render-scorecard.ts",
     "release-check": "pnpm check && pnpm fuzz && pnpm secrets-history && pnpm mutation && pnpm model && pnpm model:controls && pnpm vulnerabilities && pnpm signatures && pnpm sast"
   },
   "devDependencies": {

@@ -11,6 +11,10 @@ const javaVersion = /version "(\d+)(?:\.|")/;
 const livenessOperator = /~>|(?<!<)<>(?!>)/;
 const topLevelDef = /^([A-Za-z]\w*)\s*==/;
 const sectionDivider = "\n----------";
+const quotedLiteral = /"(?:\\.|[^"\\])*"/g;
+const javapAllKeywords =
+  /static \{\};[\s\S]*?anewarray[^\n]*java\/lang\/String([\s\S]*?)putstatic[^\n]*Field ALL_KEYWORDS:/;
+const javapStringEntry = /\/\/ String ([A-Z0-9_]+)/g;
 
 export const MODEL_GROUPS = [
   "liveness-core",
@@ -19,7 +23,7 @@ export const MODEL_GROUPS = [
   "mutants-controls",
 ] as const;
 
-const TLC_KEYWORDS = new Set([
+export const TLC_KEYWORDS: ReadonlySet<string> = new Set([
   "SPECIFICATION",
   "CONSTANT",
   "CONSTANTS",
@@ -47,6 +51,8 @@ const RESTRICTED_DESIGN_KEYWORDS = new Set([
   "ACTION_CONSTRAINTS",
   "VIEW",
   "SYMMETRY",
+  "TYPE",
+  "TYPE_CONSTRAINT",
   "INIT",
   "NEXT",
 ]);
@@ -85,11 +91,15 @@ export const parseCli = (args: readonly string[], envGroup: string | undefined):
   return { controlsOnly: args.includes("--controls"), group, selected };
 };
 
+const stripQuoted = (config: string): string => config.replace(quotedLiteral, " ");
+
+const tokenizeConfig = (config: string): readonly string[] =>
+  stripQuoted(config).match(/\w+/g) ?? [];
+
 const sectionOf = (config: string, headings: readonly string[]): readonly string[] => {
-  const tokens = config.trim().split(/\s+/);
   const items: string[] = [];
   let active = false;
-  for (const token of tokens) {
+  for (const token of tokenizeConfig(config)) {
     if (TLC_KEYWORDS.has(token)) {
       active = headings.includes(token);
       continue;
@@ -107,11 +117,22 @@ export const invariantsOf = (config: string): readonly string[] =>
 export const propertiesOf = (config: string): readonly string[] =>
   sectionOf(config, ["PROPERTY", "PROPERTIES"]);
 
-export const hasRestrictedSection = (config: string): boolean =>
-  config
-    .trim()
-    .split(/\s+/)
-    .some((token) => RESTRICTED_DESIGN_KEYWORDS.has(token));
+export const hasRestrictedSection = (config: string): boolean => {
+  const cleaned = stripQuoted(config);
+  return (
+    cleaned.includes("<-") ||
+    (cleaned.match(/\w+/g) ?? []).some((token) => RESTRICTED_DESIGN_KEYWORDS.has(token))
+  );
+};
+
+export const parseJavapKeywords = (javapOutput: string): Set<string> => {
+  const body = javapAllKeywords.exec(javapOutput)?.[1] ?? "";
+  const keywords = new Set<string>();
+  for (const match of body.matchAll(javapStringEntry)) {
+    keywords.add(String(match[1]));
+  }
+  return keywords;
+};
 
 export const specOf = (config: string): string => specPattern.exec(config)?.[1] ?? "";
 

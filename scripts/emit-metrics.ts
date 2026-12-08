@@ -1,26 +1,29 @@
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { sep } from "node:path";
 import { summarizeCoverage, summarizeMutation } from "./scorecard.ts";
 
 const kind = process.argv[2];
-
-const summary =
+const reportPath =
   kind === "coverage"
-    ? summarizeCoverage(
-        JSON.parse(readFileSync("coverage/coverage-summary.json", "utf8")),
-        `${process.cwd()}${sep}`,
-      )
+    ? "coverage/coverage-summary.json"
     : kind === "mutation"
-      ? summarizeMutation(JSON.parse(readFileSync("reports/mutation/mutation.json", "utf8")))
+      ? "reports/mutation/mutation.json"
       : undefined;
 
-if (summary === undefined) {
-  throw new Error(`unable to summarize ${kind ?? "missing metric kind"}`);
+if (reportPath === undefined) {
+  throw new Error(`unknown metric kind: ${kind ?? "missing"}`);
 }
 
-const payload = JSON.stringify(summary);
-if (process.env.GITHUB_OUTPUT) {
-  appendFileSync(process.env.GITHUB_OUTPUT, `summary=${payload}\n`);
-} else {
-  process.stdout.write(`${payload}\n`);
+if (existsSync(reportPath)) {
+  const raw: unknown = JSON.parse(readFileSync(reportPath, "utf8"));
+  const summary =
+    kind === "coverage" ? summarizeCoverage(raw, `${process.cwd()}${sep}`) : summarizeMutation(raw);
+  if (summary !== undefined) {
+    const payload = JSON.stringify(summary);
+    if (process.env.GITHUB_OUTPUT) {
+      appendFileSync(process.env.GITHUB_OUTPUT, `summary=${payload}\n`);
+    } else {
+      process.stdout.write(`${payload}\n`);
+    }
+  }
 }
