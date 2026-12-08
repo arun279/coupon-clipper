@@ -18,17 +18,7 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: ["src/**/*.ts", "scripts/mutation-score.ts", "scripts/tla-comments.ts"],
-      thresholds: {
-        "src/kroger.ts": fullCoverage,
-        "src/requests.ts": fullCoverage,
-        "src/transport.ts": fullCoverage,
-        "src/select.ts": fullCoverage,
-        "src/shape.ts": fullCoverage,
-        "src/marks.ts": fullCoverage,
-        "src/state.ts": fullCoverage,
-        "scripts/mutation-score.ts": fullCoverage,
-        "scripts/tla-comments.ts": fullCoverage,
-      },
+      thresholds: { perFile: true, ...fullCoverage },
     },
   },
 });
