@@ -204,7 +204,7 @@ export const probeTab = (browser: Browser, tabId: number): Promise<ProbeResult> 
       return typeof url === "string" ? { kind: "url", url } : { kind: "failed" };
     },
     async (error: unknown): Promise<ProbeResult> => {
-      if (error instanceof Error && error.message.toLowerCase().includes(ERROR_PAGE_SNIPPET)) {
+      if (error instanceof Error && error.message.includes(ERROR_PAGE_SNIPPET)) {
         return { kind: "errorPage" };
       }
       return (await causeOf(browser, tabId)) === "tabGone"

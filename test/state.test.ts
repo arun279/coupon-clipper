@@ -214,6 +214,25 @@ describe("parseState", () => {
     );
   });
 
+  const assertDamagedBuckets = (
+    state: Stored,
+    damaged: Partial<Record<Part, unknown>>,
+    parsed: Stored,
+  ) => {
+    assertValidBuckets(parsed.sweep, parsed.resweep);
+    const orphan = markOf(damaged.run);
+    if (!isMark(orphan)) {
+      expect(parsed.sweep).toEqual("sweep" in damaged ? [] : state.sweep);
+      expect(parsed.resweep).toEqual("resweep" in damaged ? [] : state.resweep);
+      return;
+    }
+    expect(parsed.sweep.at(-1)).toBe(orphan);
+    expect(parsed.resweep).not.toContain(orphan);
+    if ("resweep" in damaged) {
+      expect(parsed.resweep).toEqual([]);
+    }
+  };
+
   it("drops damaged parts, preserves an unreadable run's mark in sweep, and stays idempotent", () => {
     fc.assert(
       fc.property(
@@ -226,24 +245,14 @@ describe("parseState", () => {
           const parsed = parseState({ ...state, ...damaged });
           expect(parsed.run).toEqual("run" in damaged ? null : state.run);
           expect(parsed.last).toEqual("last" in damaged ? null : state.last);
-          assertValidBuckets(parsed.sweep, parsed.resweep);
-          const orphan = markOf(damaged.run);
-          if (isMark(orphan)) {
-            expect(parsed.sweep.at(-1)).toBe(orphan);
-            expect(parsed.resweep).not.toContain(orphan);
-          } else if ("sweep" in damaged) {
-            expect(parsed.sweep).toEqual([]);
-          }
-          if ("resweep" in damaged) {
-            expect(parsed.resweep).toEqual([]);
-          }
+          assertDamagedBuckets(state, damaged, parsed);
           expect(parseState(viaStorage(parsed))).toEqual(parsed);
         },
       ),
     );
   });
 
-  it("keeps the newest eight valid marks across sweep and resweep without scanning past the cap", () => {
+  it("keeps the newest eight valid marks across sweep and resweep even on large inputs", () => {
     const marks = Array.from(
       { length: 20_000 },
       (_, index) => `cc-${index.toString(16).padStart(8, "0")}-0000-4000-8000-000000000000`,
@@ -284,29 +293,35 @@ describe("sweep lifecycle", () => {
     );
   });
 
-  it("advanceSweep promotes swept sweep marks to resweep, retires swept resweep marks, and keeps untouched marks", () => {
+  it("advanceSweep promotes swept sweep marks to resweep, retires swept resweep marks, ignores stale marks, and keeps untouched marks", () => {
+    const cut = fc.integer({ min: 0, max: 16 });
     fc.assert(
       fc.property(
-        fc.uniqueArray(markArb, { maxLength: 12 }),
-        fc.integer({ min: 0, max: 12 }),
-        fc.integer({ min: 0, max: 12 }),
-        fc.integer({ min: 0, max: 12 }),
-        (pool, s1, s2, s3) => {
+        fc.uniqueArray(markArb, { maxLength: 16 }),
+        fc.tuple(cut, cut, cut, cut),
+        (pool, [s1, s2, s3, s4]) => {
           const cut1 = Math.min(s1, pool.length);
           const cut2 = Math.min(s2, pool.length - cut1);
           const cut3 = Math.min(s3, pool.length - cut1 - cut2);
+          const cut4 = Math.min(s4, pool.length - cut1 - cut2 - cut3);
           const sweptSweep = pool.slice(0, cut1);
           const addedLater = pool.slice(cut1, cut1 + cut2);
           const sweptResweep = pool.slice(cut1 + cut2, cut1 + cut2 + cut3);
-          const keptResweep = pool.slice(cut1 + cut2 + cut3);
+          const keptResweep = pool.slice(cut1 + cut2 + cut3, cut1 + cut2 + cut3 + cut4);
+          const staleMarks = pool.slice(cut1 + cut2 + cut3 + cut4);
           const currentSweep = [...sweptSweep, ...addedLater];
           const currentResweep = [...sweptResweep, ...keptResweep];
-          const next = advanceSweep(currentSweep, currentResweep, sweptSweep, sweptResweep);
+          const next = advanceSweep(
+            currentSweep,
+            currentResweep,
+            [...sweptSweep, ...staleMarks],
+            [...sweptResweep, ...staleMarks],
+          );
           assertValidBuckets(next.sweep, next.resweep);
           expect(next.sweep).toEqual(addedLater.slice(-8));
-          for (const retired of sweptResweep) {
-            expect(next.sweep).not.toContain(retired);
-            expect(next.resweep).not.toContain(retired);
+          for (const excluded of [...sweptResweep, ...staleMarks]) {
+            expect(next.sweep).not.toContain(excluded);
+            expect(next.resweep).not.toContain(excluded);
           }
           const combinedResweep = [...keptResweep, ...sweptSweep];
           const room = 8 - next.sweep.length;

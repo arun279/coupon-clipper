@@ -69,6 +69,27 @@ const browserWith = (
   return { browser, executeScript, get };
 };
 
+const settleArb = fc.oneof(
+  fc.anything().map((value) => () => Promise.reject(value)),
+  fc.constant(() => Promise.reject(new Error("Frame with ID 0 is showing error page"))),
+  fc.anything().map((value) => () => Promise.resolve(value)),
+);
+
+const tabArb = fc.oneof(
+  fc.anything().map((value) => () => Promise.reject(value)),
+  fc
+    .record({
+      url: fc.option(fc.webUrl(), { nil: undefined }),
+      frozen: fc.boolean(),
+      discarded: fc.boolean(),
+    })
+    .map((value) => () => Promise.resolve(value)),
+);
+
+const arbitraryBrowser = fc
+  .tuple(settleArb, tabArb)
+  .map(([execute, getTab]) => browserWith(execute, getTab).browser);
+
 const pageAnswers = (result: unknown) =>
   browserWith(() => Promise.resolve([{ frameId: 0, documentId: "d", result }]));
 
@@ -87,18 +108,41 @@ describe("injected function self-containment", () => {
       });
       expect(hrefResult).toBe(`${KROGER}/signin`);
 
+      const vmGlobals = {
+        location: { origin: KROGER },
+        URL,
+        TextDecoder,
+        AbortSignal,
+        DOMException,
+      };
       const fetchResult: unknown = await runInNewContext(
         `(${fetchInPage.toString()})(${JSON.stringify(preferencesRequest)})`,
         {
-          location: { origin: KROGER },
-          URL,
-          TextDecoder,
-          AbortSignal,
-          DOMException,
+          ...vmGlobals,
           fetch: async () => new Response('{"ok":true}', { status: 200 }),
         },
       );
       expect(fetchResult).toMatchObject({ tag: "reply", status: 200, body: '{"ok":true}' });
+
+      const timeoutResult: unknown = await runInNewContext(
+        `(${fetchInPage.toString()})(${JSON.stringify(preferencesRequest)})`,
+        {
+          ...vmGlobals,
+          fetch: async () => {
+            throw new DOMException("signal timed out", "TimeoutError");
+          },
+        },
+      );
+      expect(timeoutResult).toEqual({ tag: "timeout" });
+
+      const largeResult: unknown = await runInNewContext(
+        `(${fetchInPage.toString()})(${JSON.stringify(preferencesRequest)})`,
+        {
+          ...vmGlobals,
+          fetch: async () => new Response(new Uint8Array(4 * MiB + 1)),
+        },
+      );
+      expect(largeResult).toEqual({ tag: "tooLarge" });
     },
   );
 });
@@ -499,6 +543,15 @@ describe("send", () => {
     await send(pageAnswers({ tag: "reply", ...okReply }).browser, 1, preferencesRequest);
     expect(vi.getTimerCount()).toBe(0);
   });
+
+  it("never throws, whatever executeScript and tabs.get reject or resolve with", async () => {
+    await fc.assert(
+      fc.asyncProperty(arbitraryBrowser, async (browser) => {
+        const result = await send(browser, 1, preferencesRequest);
+        expect(["reply", "signedOut", "failed"]).toContain(result.kind);
+      }),
+    );
+  });
 });
 
 describe("probeTab", () => {
@@ -544,19 +597,34 @@ describe("probeTab", () => {
       ),
     ).toEqual({ kind: "tabGone" });
 
-    expect(
-      await probeTab(
-        browserWith(
-          () => Promise.reject(new Error("Cannot access")),
-          () => Promise.resolve({ url: `${KROGER}/signin` }),
-        ).browser,
-        5,
-      ),
-    ).toEqual({ kind: "failed" });
+    for (const tabState of [
+      { url: `${KROGER}/signin` },
+      { frozen: true, url: `${KROGER}/signin` },
+      { url: "https://login.kroger.com/authorize" },
+    ]) {
+      expect(
+        await probeTab(
+          browserWith(
+            () => Promise.reject(new Error("Cannot access")),
+            () => Promise.resolve(tabState),
+          ).browser,
+          5,
+        ),
+      ).toEqual({ kind: "failed" });
+    }
 
     for (const bad of [[{ result: 123 }], [{ result: KROGER }, { result: KROGER }], []]) {
       expect(await probeTab(browserWith(async () => bad).browser, 5)).toEqual({ kind: "failed" });
     }
+  });
+
+  it("never throws, whatever executeScript and tabs.get reject or resolve with", async () => {
+    await fc.assert(
+      fc.asyncProperty(arbitraryBrowser, async (browser) => {
+        const result = await probeTab(browser, 5);
+        expect(["url", "errorPage", "tabGone", "failed"]).toContain(result.kind);
+      }),
+    );
   });
 
   it("times out after 30 s when probing hangs", async () => {
