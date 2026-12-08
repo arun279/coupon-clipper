@@ -8,6 +8,7 @@ import {
   type RunStatePatch,
   runSession,
   SIGNIN_DEADLINE_MS,
+  SIGNIN_POLL_MS,
   type TabWaitResult,
 } from "../src/run.ts";
 import { at } from "../src/shape.ts";
@@ -139,6 +140,7 @@ const makeHarness = (overrides: Partial<RunPorts> = {}, routes: Routes = {}): Ha
     },
     clearAlarmIfIdle: async () => {
       state.clearedAlarm += 1;
+      return true;
     },
     trace: (action) => {
       state.trace.push(action);
@@ -330,6 +332,48 @@ describe("runSession happy path and clipping pool", () => {
       clipped: 0,
       retryAt: 100_000 + PROGRESS_INTERVAL_MS * 2 + 120_000,
     });
+  });
+
+  it("retries blocked outcome persistence in finalizeRun when the mid-drain write-ahead fails", async () => {
+    let writeCalls = 0;
+    const h = makeHarness(
+      {
+        maxInFlight: 1,
+        writeRunState: async (patch) => {
+          writeCalls += 1;
+          h.patches.push(patch);
+          return writeCalls !== 2;
+        },
+      },
+      {
+        list: () => okList([coupon("c1")]),
+        clip: () => ({ kind: "reply", reply: json(429, {}, "90") }),
+      },
+    );
+    await runSession(h.ports);
+    expect(h.patches.filter((p) => p.outcome?.outcome === "blocked")).toHaveLength(2);
+    expect(h.settled[0]?.result).toMatchObject({
+      outcome: "blocked",
+      retryAt: 100_000 + 90_000,
+    });
+  });
+
+  it("caps sign-in wait timeouts at SIGNIN_POLL_MS and falls back to remaining time near the deadline", async () => {
+    const seenTimeouts: number[] = [];
+    const h = makeHarness({
+      getTab: async () => ({ url: signinUrl(MARK), status: "loading" }),
+      waitForTabUpdate: async (_tabId, timeoutMs): Promise<TabWaitResult> => {
+        seenTimeouts.push(timeoutMs);
+        if (seenTimeouts.length === 1) {
+          h.now += SIGNIN_DEADLINE_MS - 400;
+          return { kind: "timeout" };
+        }
+        return { kind: "tab", tab: { url: READY_URL, status: "complete" } };
+      },
+    });
+    await runSession(h.ports);
+    expect(seenTimeouts).toEqual([SIGNIN_POLL_MS, 400]);
+    expect(h.settled[0]?.result.outcome).toBe("done");
   });
 
   it("handles stop during clip drain, storage failure on clipAt/progress, and blocked totals", async () => {
@@ -549,6 +593,9 @@ describe("runSession sign-in landing, context, pagination, and lifecycle edges",
     const cases: ReadonlyArray<readonly [Routes, string]> = [
       [{ pref: () => ({ kind: "reply", reply: json(200, { data: {} }) }) }, "noContext"],
       [{ pref: () => ({ kind: "failed", cause: "network" }) }, "interrupted"],
+      [{ pref: () => ({ kind: "signedOut" }) }, "needsSignIn"],
+      [{ pref: () => ({ kind: "failed", cause: "tabGone" }) }, "tabClosed"],
+      [{ pref: () => ({ kind: "failed", cause: "badShape" }) }, "outdated"],
       [{ pref: () => ({ kind: "reply", reply: json(401, {}) }) }, "needsSignIn"],
       [{ list: () => ({ kind: "signedOut" }) }, "needsSignIn"],
       [{ list: () => ({ kind: "reply", reply: json(500, {}) }) }, "failing"],
@@ -670,6 +717,10 @@ describe("runSession sign-in landing, context, pagination, and lifecycle edges",
     const settleFails = makeHarness({ settle: async () => false });
     await runSession(settleFails.ports);
     expect(settleFails.clearedAlarm).toBe(0);
+
+    const clearAlarmFails = makeHarness({ clearAlarmIfIdle: async () => false });
+    await runSession(clearAlarmFails.ports);
+    expect(clearAlarmFails.trace).not.toContain("DriverClear");
 
     const abandonRunners: Array<
       readonly [(h: Harness) => [Partial<RunPorts>, Routes], (h: Harness) => void]

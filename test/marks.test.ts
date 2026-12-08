@@ -44,7 +44,7 @@ const changed = (value: string) =>
 
 describe("marks", () => {
   it("are made fresh, well formed, and nominally branded", () => {
-    const made = Array.from({ length: 50 }, () => newMark());
+    const made = Array.from({ length: 50 }, () => newMark(() => crypto.randomUUID()));
     expect(made.every(isMark)).toBe(true);
     expect(new Set(made).size).toBe(made.length);
     expect(() => newMark(() => "not-a-uuid")).toThrow("invalid mark format");
@@ -208,6 +208,12 @@ describe("place", () => {
   });
 
   it("is unreadable when a loaded page hides its address", () => {
-    expect(place(undefined, true, newMark())).toBe("unreadable");
+    expect(
+      place(
+        undefined,
+        true,
+        newMark(() => crypto.randomUUID()),
+      ),
+    ).toBe("unreadable");
   });
 });

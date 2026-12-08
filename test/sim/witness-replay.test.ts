@@ -4,53 +4,150 @@ import {
   missingWitnessOutcomes,
   parseWitnesses,
   type TlcWitness,
-  type WitnessEnv,
+  type TraceStep,
+  type WitnessStep,
 } from "../../scripts/trace-format.ts";
-import { ALARM_NAME } from "../../src/worker.ts";
 import { toWindowId } from "../brands.ts";
-import { createGate, FakeChrome, POPUP_URL } from "./fake-chrome.ts";
+import { type BoundaryKind, createGate, FakeChrome, type Gate, POPUP_URL } from "./fake-chrome.ts";
 
 const WIN = toWindowId(1);
 
-const MILESTONE_ACTIONS = new Set([
+const BOUNDARY_FOR_ACTION: Readonly<Record<string, BoundaryKind>> = {
+  DriverOpen: "tabCreate",
+  DriverKeep: "tabUpdate",
+  DriverContext: "pref",
+  DriverList: "list",
+  ClipLands: "clip",
+  DriverTotals: "totals",
+  DriverProbe: "probe",
+  DriverClose: "tabRemove",
+};
+
+const CODE_EMITTED_ACTIONS = new Set([
+  "ReconcileGet",
+  "ReconcileArm",
+  "ReconcileQuery",
+  "ReconcileRemove",
+  "HandleHello",
+  "HandleClip",
+  "HandleStop",
+  "DriverArm",
   "DriverRecord",
   "DriverOpen",
   "DriverKeep",
+  "DriverPoll",
+  "DriverProbe",
+  "DriverDeadline",
   "DriverAccess",
   "DriverContext",
   "DriverList",
   "DriverLaunchClip",
+  "ClipLands",
   "DriverReceiveClip",
+  "DriverClipDone",
   "DriverTotals",
   "DriverDecide",
+  "DriverClose",
   "DriverSettle",
-  "ReconcileArm",
+  "DriverClear",
+  "OnAlarm",
+  "RescueQuery",
+  "RescueRemove",
+  "AlarmSweepQuery",
+  "AlarmSweepRemove",
   "AlarmSweepAdvance",
+  "AlarmClear",
 ]);
 
-const applyEnv = (sim: FakeChrome, env: WitnessEnv) => {
-  sim.online = env.online;
-  if (env.session === "out") {
-    sim.faults.signInOutcome = "login";
-  }
-  if (env.kroger === "full") {
+const applyKrogerState = (sim: FakeChrome, kroger: string) => {
+  sim.kroger.prefMode = "ok";
+  sim.kroger.clipMode = "ok";
+  sim.faults.signInOutcome = "coupons";
+  if (kroger === "full") {
     sim.kroger.clipMode = "cardFull";
-  } else if (env.kroger === "refusing") {
+  } else if (kroger === "refusing") {
     sim.faults.signInOutcome = "otherKroger";
     sim.kroger.clipMode = "blocked";
-  } else if (env.kroger === "failing") {
+  } else if (kroger === "failing") {
     sim.kroger.prefMode = "failing";
     sim.kroger.clipMode = "failing";
-  } else if (env.kroger === "changed") {
+  } else if (kroger === "changed") {
     sim.kroger.prefMode = "outdated";
     sim.kroger.clipMode = "outdated";
-  } else if (env.kroger === "noStore") {
+  } else if (kroger === "noStore") {
     sim.kroger.prefMode = "empty";
   }
 };
 
-const replayWitness = async (witness: TlcWitness): Promise<FakeChrome> => {
-  const sim = new FakeChrome(1);
+const applySessionState = (sim: FakeChrome, session: string) => {
+  if (session === "in" || session === "lapsed" || session === "out") {
+    sim.session = session;
+  }
+};
+
+const findExtensionTab = (sim: FakeChrome) =>
+  [...sim.tabs.values()].find((tab) => tab.owner === "extension");
+
+const landSignInTab = (sim: FakeChrome, targetLoc: string) => {
+  const tab = findExtensionTab(sim);
+  if (tab === undefined) {
+    throw new Error(`SignInLands(${targetLoc}) expected an open extension tab`);
+  }
+  if (targetLoc === "connect") {
+    sim.session = "in";
+    sim.updateTab(tab.id, {
+      url: "https://www.kroger.com/connect-auth",
+      status: "complete",
+      simLoc: "connect",
+    });
+  } else if (targetLoc === "login") {
+    sim.updateTab(tab.id, { url: undefined, status: "complete", simLoc: "login" });
+  } else if (targetLoc === "otherKroger") {
+    sim.updateTab(tab.id, {
+      url: "https://www.kroger.com/savings",
+      status: "complete",
+      simLoc: "otherKroger",
+    });
+  } else if (targetLoc === "refused") {
+    sim.updateTab(tab.id, { status: "complete", simLoc: "refused" });
+  } else {
+    throw new Error(`Unsupported SignInLands target location: ${targetLoc}`);
+  }
+};
+
+const landConnectAuthTab = (sim: FakeChrome) => {
+  const tab = findExtensionTab(sim);
+  const mark = sim.readStored().run?.mark;
+  if (tab === undefined || mark === undefined) {
+    throw new Error("ConnectAuthLands expected an open extension tab and active run mark");
+  }
+  sim.updateTab(tab.id, {
+    url: `https://www.kroger.com/savings/cl/coupons/#${mark}`,
+    status: "complete",
+    simLoc: "coupons",
+  });
+};
+
+const projectStep = (step: TraceStep, deferStoredOutcome: boolean) => ({
+  action: step.action,
+  storedActive: step.storedActive,
+  storedStop: step.storedStop,
+  storedOutcome: deferStoredOutcome ? "*" : step.storedOutcome,
+  lastOutcome: step.lastOutcome,
+  sweepNonEmpty: step.sweepNonEmpty,
+  resweepNonEmpty: step.resweepNonEmpty,
+  alarmArmed: step.alarmArmed,
+  retryLocked: step.retryLocked,
+  extTabLoc: step.extTabLoc,
+  extTabCount: step.extTabCount,
+  quietTicks: step.quietTicks,
+  pendingSettle: step.pendingSettle,
+  clipReply: step.clipReply,
+});
+
+const replayWitnessStepByStep = async (witness: TlcWitness): Promise<FakeChrome> => {
+  const sim = new FakeChrome(witness.maxInFlight);
+  sim.faults.autoRedirectDelayMs = null;
   sim.kroger.coupons = Array.from({ length: witness.coupons }, (_, i) => ({
     id: `w${String(i + 1)}`,
     addedToCard: false,
@@ -58,59 +155,129 @@ const replayWitness = async (witness: TlcWitness): Promise<FakeChrome> => {
     specialSavings: [],
   }));
   sim.kroger.mutateCouponsOnClip = true;
-  sim.kroger.clipDelayMs = 20;
 
-  const actions = witness.steps.map((s) => s.action);
-  const stopBeforeOpen =
-    actions.includes("PressStop") && actions.indexOf("PressStop") < actions.indexOf("DriverOpen");
-  const closeBeforeKeep =
-    actions.includes("UserClosesTab") &&
-    actions.indexOf("UserClosesTab") < actions.indexOf("DriverKeep");
-  const killAfterRecord =
-    actions.includes("KillWorker") &&
-    actions.indexOf("KillWorker") > actions.indexOf("DriverRecord");
+  const waiting = new Map<BoundaryKind, Gate[]>();
+  sim.beforeBoundary = (kind) => {
+    if (kind === "tabRemove" && sim.readStored().run === null) {
+      return undefined;
+    }
+    const gate = createGate();
+    const queue = waiting.get(kind) ?? [];
+    queue.push(gate);
+    waiting.set(kind, queue);
+    return gate.promise;
+  };
+
+  const releaseBoundary = async (kind: BoundaryKind, action: string) => {
+    await sim.flushMicrotasks();
+    const queue = waiting.get(kind);
+    const gate = queue?.shift();
+    if (gate === undefined) {
+      throw new Error(
+        `Witness ${witness.name}: expected code to be waiting at ${kind} boundary for ${action}`,
+      );
+    }
+    gate.release();
+    await sim.flushMicrotasks();
+  };
+
+  let workerUp = false;
+  let pendingAlarm = false;
+
+  const handlers: Readonly<Record<string, (step: WitnessStep) => Promise<void> | void>> = {
+    WakeWorker: async () => {
+      await sim.worker.startup();
+      workerUp = true;
+    },
+    PopupOpen: () => {},
+    PopupClose: () => {},
+    HandleHello: async () => {
+      await sim.sendMessage({ type: "hello" }, POPUP_URL);
+    },
+    RetryPress: async () => {
+      void sim.worker.onMessage({ type: "clip", windowId: WIN }, POPUP_URL);
+      await sim.flushMicrotasks();
+    },
+    PressClip: async () => {
+      void sim.worker.onMessage({ type: "clip", windowId: WIN }, POPUP_URL);
+      await sim.flushMicrotasks();
+    },
+    PressOther: async () => {
+      void sim.worker.onMessage({ type: "clip", windowId: WIN }, POPUP_URL);
+      await sim.flushMicrotasks();
+    },
+    PressStop: async () => {
+      await sim.sendMessage({ type: "stop" }, POPUP_URL);
+      await sim.flushMicrotasks();
+    },
+    KrogerChanges: (step) => applyKrogerState(sim, step.env.kroger),
+    KrogerRecovers: () => applyKrogerState(sim, "ok"),
+    SessionLapses: (step) => applySessionState(sim, step.env.session),
+    UserSignsIn: () => applySessionState(sim, "in"),
+    GoOffline: (step) => {
+      sim.online = step.env.online;
+    },
+    GoOnline: (step) => {
+      sim.online = step.env.online;
+    },
+    SignInLands: async (step) => {
+      landSignInTab(sim, step.extTabLoc);
+      await sim.flushMicrotasks();
+    },
+    ConnectAuthLands: async () => {
+      landConnectAuthTab(sim);
+      await sim.flushMicrotasks();
+    },
+    UserClosesTab: async () => {
+      const tab = findExtensionTab(sim);
+      if (tab === undefined) {
+        throw new Error(`Witness ${witness.name}: UserClosesTab with no open extension tab`);
+      }
+      sim.userCloseTab(tab.id);
+      await sim.flushMicrotasks();
+    },
+    KillWorker: () => {
+      waiting.clear();
+      sim.killWorker();
+      workerUp = false;
+    },
+    AlarmFire: async () => {
+      sim.advanceClock(30_000);
+      if (workerUp) {
+        await sim.worker.onAlarm("coupon-clipper");
+        await sim.flushMicrotasks();
+      } else {
+        pendingAlarm = true;
+      }
+    },
+    OnAlarm: async () => {
+      if (pendingAlarm) {
+        pendingAlarm = false;
+        await sim.worker.onAlarm("coupon-clipper");
+        await sim.flushMicrotasks();
+      }
+    },
+    RetryLockExpires: () => {
+      sim.advanceClock(120_000);
+    },
+  };
 
   for (const step of witness.steps) {
-    applyEnv(sim, step.env);
+    const handler = handlers[step.action];
+    if (handler !== undefined) {
+      await handler(step);
+    } else {
+      const boundary = BOUNDARY_FOR_ACTION[step.action];
+      if (boundary !== undefined) {
+        await releaseBoundary(boundary, step.action);
+      }
+    }
   }
-
-  await sim.worker.startup();
-
-  if (stopBeforeOpen) {
-    const tabGate = createGate();
-    sim.faults.tabCreateGate = tabGate.promise;
-    await sim.sendMessage({ type: "clip", windowId: WIN }, POPUP_URL);
-    await sim.sendMessage({ type: "stop" }, POPUP_URL);
-    tabGate.release();
-    await sim.advance(300);
-    return sim;
-  }
-
-  if (closeBeforeKeep) {
-    sim.faults.dropTabOnNextUpdate = true;
-    await sim.sendMessage({ type: "clip", windowId: WIN }, POPUP_URL);
-    await sim.advance(300);
-    return sim;
-  }
-
-  if (killAfterRecord) {
-    const tabGate = createGate();
-    sim.faults.tabCreateGate = tabGate.promise;
-    await sim.sendMessage({ type: "clip", windowId: WIN }, POPUP_URL);
-    sim.killWorker();
-    await sim.advance(90_000);
-    return sim;
-  }
-
-  const clipTriggers = actions.filter((a) => a === "RetryPress" || a === "PressClip").length;
-  for (let i = 0; i < clipTriggers; i += 1) {
-    await sim.sendMessage({ type: "clip", windowId: WIN }, POPUP_URL);
-    await sim.advance(400);
-  }
+  await sim.flushMicrotasks();
   return sim;
 };
 
-describe("Model -> Code TLC witness replay", () => {
+describe("Model -> Code step-by-step TLC witness replay", () => {
   const raw: unknown = JSON.parse(readFileSync("test/fixtures/tlc-witnesses.json", "utf8"));
   const witnesses = parseWitnesses(raw);
 
@@ -120,28 +287,35 @@ describe("Model -> Code TLC witness replay", () => {
   });
 
   for (const witness of witnesses ?? []) {
-    it(`replays TLC witness ${witness.name} (${witness.outcome}) against real worker + run`, async () => {
-      const sim = await replayWitness(witness);
+    it(`replays TLC witness ${witness.name} (${witness.outcome}) step-by-step with exact action and observation match`, async () => {
+      const sim = await replayWitnessStepByStep(witness);
       sim.assertInvariants();
-      const expected = witness.steps[witness.steps.length - 1];
-      const stored = sim.readStored();
-      const retryLocked =
-        stored.last?.outcome === "blocked" &&
-        stored.last.retryAt !== null &&
-        stored.last.retryAt > sim.now;
-      expect(stored.run !== null).toBe(expected?.storedActive);
-      expect(stored.run?.stop === true).toBe(expected?.storedStop);
-      expect(stored.last?.outcome ?? "none").toBe(expected?.lastOutcome);
-      expect(stored.sweep.length > 0).toBe(expected?.sweepNonEmpty);
-      expect(stored.resweep.length > 0).toBe(expected?.resweepNonEmpty);
-      expect(sim.alarms.has(ALARM_NAME)).toBe(expected?.alarmArmed);
-      expect(retryLocked).toBe(expected?.retryLocked);
 
-      const expectedMilestones = [
-        ...new Set(witness.steps.map((s) => s.action).filter((a) => MILESTONE_ACTIONS.has(a))),
-      ];
-      for (const milestone of expectedMilestones) {
-        expect(sim.trace).toContain(milestone);
+      const expectedStream = witness.steps
+        .map((step, idx) => ({
+          step,
+          defer: witness.steps[idx + 1]?.action === "DriverDecide",
+        }))
+        .filter(({ step }) => CODE_EMITTED_ACTIONS.has(step.action));
+
+      const actualStream = sim.recordedSteps.filter((step) =>
+        CODE_EMITTED_ACTIONS.has(step.action),
+      );
+
+      expect(actualStream.map((s) => s.action)).toEqual(
+        expectedStream.map(({ step }) => step.action),
+      );
+
+      for (let i = 0; i < expectedStream.length; i += 1) {
+        const expected = expectedStream[i];
+        const actual = actualStream[i];
+        if (expected === undefined || actual === undefined) {
+          throw new Error(`Missing step ${String(i)} in ${witness.name}`);
+        }
+        expect(
+          projectStep(actual, expected.defer),
+          `${witness.name} step ${String(i)} (${expected.step.action})`,
+        ).toEqual(projectStep(expected.step, expected.defer));
       }
     });
   }

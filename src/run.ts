@@ -30,6 +30,7 @@ import {
 } from "./verdicts.ts";
 
 export const SIGNIN_DEADLINE_MS = 30_000;
+export const SIGNIN_POLL_MS = 1_000;
 export const PROGRESS_INTERVAL_MS = 250;
 export const MAX_LIST_COUPONS = 9999;
 
@@ -70,7 +71,7 @@ export interface RunPorts {
   readonly closeTab: (tabId: TabId) => Promise<boolean>;
   readonly writeRunState: (patch: RunStatePatch) => Promise<boolean>;
   readonly settle: (result: Result, closeFailed: boolean) => Promise<boolean>;
-  readonly clearAlarmIfIdle: () => Promise<void>;
+  readonly clearAlarmIfIdle: () => Promise<boolean>;
   readonly trace?: ((action: string) => void) | undefined;
 }
 
@@ -178,7 +179,7 @@ const landTab = async (ports: RunPorts, tabId: TabId): Promise<StepStatus> => {
       emit(ports, "DriverDeadline");
       return { kind: "halt", verdict: interruptedHalt() };
     }
-    const next = await ports.waitForTabUpdate(tabId, remaining);
+    const next = await ports.waitForTabUpdate(tabId, Math.min(remaining, SIGNIN_POLL_MS));
     ports.onProgress();
     if (next.kind === "closed") {
       emit(ports, "DriverPoll");
@@ -287,11 +288,11 @@ const persistAfterClip = async (
 }> => {
   if (counters.pendingHalt?.outcome === "blocked" && !wroteBlockedAhead) {
     const progress = toProgress(counters);
-    await ports.writeRunState({
+    const wrote = await ports.writeRunState({
       progress,
       outcome: buildResult(progress, "blocked", ports.now(), counters.pendingHalt.retryAt),
     });
-    return { counters, wroteBlockedAhead: true, lastProgressAt };
+    return { counters, wroteBlockedAhead: wrote, lastProgressAt };
   }
   const now = ports.now();
   if (
@@ -522,8 +523,7 @@ const finalizeRun = async (ports: RunPorts, state: RunContext, result: Result): 
   }
   const settled = await ports.settle(result, closeFailed);
   emit(ports, "DriverSettle");
-  if (!ports.isAbandoned() && settled && !closeFailed) {
-    await ports.clearAlarmIfIdle();
+  if (!ports.isAbandoned() && settled && !closeFailed && (await ports.clearAlarmIfIdle())) {
     emit(ports, "DriverClear");
   }
 };

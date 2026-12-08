@@ -69,14 +69,20 @@ export interface WorkerBrowser extends Browser {
   };
 }
 
+export interface TraceSnapshot {
+  readonly quietTicks: number;
+  readonly pendingSettle: boolean;
+}
+
 export interface WorkerEnv {
   readonly popupUrl: string;
   readonly now: () => number;
+  readonly monotonicNow: () => number;
   readonly newMark: () => Mark;
   readonly isOnline: () => boolean;
   readonly scheduleTimeout: (fn: () => void, ms: number) => () => void;
   readonly maxInFlight?: number | undefined;
-  readonly trace?: ((action: string) => void) | undefined;
+  readonly trace?: ((action: string, snapshot?: TraceSnapshot) => void) | undefined;
   readonly browser: WorkerBrowser;
 }
 
@@ -214,14 +220,14 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
   let state: Stored = parseState(undefined);
   let reconcilePromise: Promise<void> | null = null;
   let writeChain: Promise<unknown> = Promise.resolve();
-  let pendingSettle = false;
+  let pendingSettle: Result | "dead" | null = null;
   let sweepInFlight = false;
   let lastAlarmAt: number | null = null;
   let quietTicks = 0;
   let activeDriver: ActiveDriver | null = null;
 
   const emit = (action: string) => {
-    env.trace?.(action);
+    env.trace?.(action, { quietTicks, pendingSettle: pendingSettle !== null });
   };
 
   const paintBadge = async (snapshot: Stored): Promise<void> => {
@@ -255,14 +261,23 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
     await env.browser.alarms.create(ALARM_NAME, { periodInMinutes: alarmPeriodMinutes });
   };
 
-  const clearAlarm = async (): Promise<void> => {
-    await env.browser.alarms.clear(ALARM_NAME);
+  const clearAlarm = async (): Promise<boolean> => {
+    try {
+      await env.browser.alarms.clear(ALARM_NAME);
+      return true;
+    } catch {
+      return false;
+    }
   };
 
   const clearAlarmIfIdle = async (): Promise<boolean> => {
-    if (activeDriver === null && state.run === null && !pendingSettle && !hasAnySweep(state)) {
-      await clearAlarm();
-      return true;
+    if (
+      activeDriver === null &&
+      state.run === null &&
+      pendingSettle === null &&
+      !hasAnySweep(state)
+    ) {
+      return await clearAlarm();
     }
     return false;
   };
@@ -290,17 +305,18 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
     return outcomes.every(Boolean);
   };
 
-  const writeOffDeadRun = (): Promise<boolean> =>
+  const writeOffDeadRun = (fallbackResult?: Result): Promise<boolean> =>
     mutateState((current) => {
       if (current.run === null) {
         return null;
       }
-      const dead = deadRunOutcome(current.run, env.now());
+      const dead = current.run.outcome ?? fallbackResult ?? deadRunOutcome(current.run, env.now());
       const buckets = withSweep(current.sweep, current.resweep, current.run.mark);
       return { schema: 1, run: null, last: dead, ...buckets };
     });
 
   const runReconcile = async (): Promise<void> => {
+    await env.browser.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
     const raw = await env.browser.storage.local.get(STORAGE_KEY);
     state = parseState(at(raw, STORAGE_KEY));
     if (state.run !== null || hasAnySweep(state)) {
@@ -333,14 +349,14 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
   const retryPendingSettle = async (
     onSettled?: () => void,
   ): Promise<"idle" | "settled" | "failed"> => {
-    if (!pendingSettle) {
+    if (pendingSettle === null) {
       return "idle";
     }
-    const wrote = await writeOffDeadRun();
+    const wrote = await writeOffDeadRun(pendingSettle === "dead" ? undefined : pendingSettle);
     if (!wrote) {
       return "failed";
     }
-    pendingSettle = false;
+    pendingSettle = null;
     quietTicks = 0;
     onSettled?.();
     await sweepMarks([...state.sweep, ...state.resweep], "Rescue");
@@ -383,7 +399,7 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
     settleWaiters(driver, false);
     const wrote = await writeOffDeadRun();
     if (!wrote) {
-      pendingSettle = true;
+      pendingSettle = "dead";
       emit("OnAlarm");
       return;
     }
@@ -401,8 +417,8 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
       if (activeDriver === driver) {
         activeDriver = null;
       }
-      await clearAlarmIfIdle();
       settleWaiters(driver, false);
+      await clearAlarmIfIdle();
       return false;
     };
     try {
@@ -471,7 +487,7 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
     });
     if (!isAbandoned(driver)) {
       if (!ok) {
-        pendingSettle = true;
+        pendingSettle = result;
       }
       activeDriver = null;
       quietTicks = 0;
@@ -509,10 +525,8 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
     closeTab: (tabId) => removeOneTab(env.browser, tabId),
     writeRunState: (patch) => patchRunForDriver(driver, patch),
     settle: (result, closeFailed) => settleForDriver(driver, result, closeFailed),
-    clearAlarmIfIdle: async () => {
-      await clearAlarmIfIdle();
-    },
-    trace: env.trace,
+    clearAlarmIfIdle: () => clearAlarmIfIdle(),
+    trace: env.trace === undefined ? undefined : (action) => emit(action),
   });
 
   const launchDriver = (windowId: WindowId): Promise<WorkerReply> => {
@@ -580,26 +594,28 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
     if (live !== null) {
       live.stop = true;
       live.wakeWaiter?.();
-      if (live.recorded) {
-        await mutateState((current) =>
-          current.run !== null && !current.run.stop
-            ? { ...current, run: { ...current.run, stop: true } }
-            : null,
-        );
-      }
+      await mutateState((current) =>
+        current.run !== null && !current.run.stop
+          ? { ...current, run: { ...current.run, stop: true } }
+          : null,
+      );
     }
     emit("HandleStop");
     return { ok: true };
   };
 
+  const handleAlarmPendingSettle = async (): Promise<void> => {
+    const settled = await retryPendingSettle(() => {
+      emit("OnAlarm");
+    });
+    if (settled === "failed") {
+      emit("OnAlarm");
+    }
+  };
+
   const dispatchAlarmTick = async (): Promise<void> => {
-    if (pendingSettle) {
-      const settled = await retryPendingSettle(() => {
-        emit("OnAlarm");
-      });
-      if (settled === "failed") {
-        emit("OnAlarm");
-      }
+    if (pendingSettle !== null) {
+      await handleAlarmPendingSettle();
       return;
     }
     if (activeDriver !== null && quietTicks >= watchdogQuietLimit) {
@@ -619,16 +635,15 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
       await runAlarmSweep();
       return;
     }
-    await clearAlarm();
+    const cleared = await clearAlarm();
     emit("OnAlarm");
-    emit("AlarmClear");
+    if (cleared) {
+      emit("AlarmClear");
+    }
   };
 
   return {
     startup: async () => {
-      await Promise.allSettled([
-        env.browser.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" }),
-      ]);
       try {
         await ensureReconciled();
       } catch {
@@ -644,11 +659,15 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
       } catch {
         return;
       }
-      const now = env.now();
-      if (lastAlarmAt !== null && now - lastAlarmAt < MIN_ALARM_SPACING_MS) {
+      const tickNow = env.monotonicNow();
+      if (
+        lastAlarmAt !== null &&
+        tickNow >= lastAlarmAt &&
+        tickNow - lastAlarmAt < MIN_ALARM_SPACING_MS
+      ) {
         return;
       }
-      lastAlarmAt = now;
+      lastAlarmAt = tickNow;
       await dispatchAlarmTick();
     },
     onMessage: async (payload, senderUrl) => {

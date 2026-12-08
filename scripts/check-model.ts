@@ -1,8 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   copyFileSync,
-  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -10,8 +8,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
-import { at } from "../src/shape.ts";
+import { join } from "node:path";
+import { resolveJar, resolveJava } from "./tlc-runtime.ts";
 import {
   actionHitsOf,
   type ConfigSummary,
@@ -24,22 +22,21 @@ import {
   parseCli,
   parseConfig,
   parseExpectations,
-  parseJavaMajor,
   subsumes,
   unfiredFromCoverage,
   verdictOf,
 } from "./tlc-verdict.ts";
+import { generateAllWitnesses } from "./tlc-witness-gen.ts";
 import {
+  buildNegativeControls,
   buildTraceConfig,
-  corruptTraceDropRecord,
-  corruptTraceHideBlocked,
-  countTracesInModule,
+  DEFAULT_REFUSE_LIMIT,
   missingWitnessOutcomes,
   parseWitnesses,
+  readTraceMeta,
   renderTraceDataModule,
 } from "./trace-format.ts";
 
-const TOOLS_MANIFEST = ".github/actions/setup/tools.json";
 const TLA_MODULES = [
   "Types.tla",
   "Clipper.tla",
@@ -52,66 +49,6 @@ const STRUCTURAL_INVARIANTS = new Set(["TypeOK", "OpenHasFreeTab"]);
 const DEFINED_IN_TYPES = new Set(["TypeOK"]);
 const POPUP_LIVENESS = new Set(["DesignPopupLiveness", "DesignHealthyWorker"]);
 const GROUPS = new Set<string>(MODEL_GROUPS);
-const MIN_JAVA_MAJOR = 21;
-
-const javaAtLeast21 = (command: string): boolean => {
-  const probe = spawnSync(command, ["-version"], { encoding: "utf8" });
-  if (probe.status !== 0) {
-    return false;
-  }
-  const major = parseJavaMajor(`${probe.stdout}${probe.stderr}`);
-  return major !== undefined && major >= MIN_JAVA_MAJOR;
-};
-
-const resolveDarwinJava = (): string | undefined => {
-  const probe = spawnSync("/usr/libexec/java_home", ["-v", "21"], { encoding: "utf8" });
-  const darwinHome = probe.status === 0 ? probe.stdout.trim() : "";
-  const darwinJava = darwinHome === "" ? "" : join(darwinHome, "bin", "java");
-  if (darwinJava !== "" && existsSync(darwinJava) && javaAtLeast21(darwinJava)) {
-    return darwinJava;
-  }
-  return [
-    "/opt/homebrew/opt/openjdk@21/bin/java",
-    "/usr/local/opt/openjdk@21/bin/java",
-    "/opt/homebrew/opt/openjdk/bin/java",
-    "/usr/local/opt/openjdk/bin/java",
-  ].find((candidate) => existsSync(candidate) && javaAtLeast21(candidate));
-};
-
-const resolveJava = (): string => {
-  const fromHome = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, "bin", "java") : "";
-  if (fromHome !== "" && existsSync(fromHome) && javaAtLeast21(fromHome)) {
-    return fromHome;
-  }
-  if (javaAtLeast21("java")) {
-    return "java";
-  }
-  const darwin = process.platform === "darwin" ? resolveDarwinJava() : undefined;
-  if (darwin !== undefined) {
-    return darwin;
-  }
-  throw new Error("Java 21+ is required; set JAVA_HOME or put java 21+ on PATH");
-};
-
-const resolveJar = (): string => {
-  const found = (process.env.PATH ?? "")
-    .split(delimiter)
-    .map((directory) => resolve(directory, "tla2tools"))
-    .find((path) => existsSync(path));
-  if (found === undefined) {
-    throw new Error(`tla2tools is not on PATH; install it from ${TOOLS_MANIFEST}`);
-  }
-  const manifest: unknown = JSON.parse(readFileSync(TOOLS_MANIFEST, "utf8"));
-  const expectedSha = at(manifest, "tla2tools", "sha256");
-  if (typeof expectedSha !== "string") {
-    throw new Error(`${TOOLS_MANIFEST} is missing tla2tools.sha256`);
-  }
-  const actualSha = createHash("sha256").update(readFileSync(found)).digest("hex");
-  if (actualSha !== expectedSha) {
-    throw new Error(`tla2tools SHA-256 mismatch: expected ${expectedSha}, got ${actualSha}`);
-  }
-  return found;
-};
 
 const java = resolveJava();
 const jar = resolveJar();
@@ -444,24 +381,27 @@ const matchesGroup = (group: string, config: string): boolean => {
 };
 
 const runTraceDriftGate = (): boolean => {
-  const traceCount = countTracesInModule(readFileSync("model/TraceData.tla", "utf8"));
-  if (traceCount === 0) {
+  const traceMeta = readTraceMeta(readFileSync("model/TraceData.tla", "utf8"));
+  if (traceMeta.length === 0) {
     process.stderr.write("FAIL trace drift: model/TraceData.tla has zero traces\n");
     return false;
   }
-  const codeTracesOk = Array.from({ length: traceCount }, (_, index) =>
-    runTlc({
-      label: `TraceData[${String(index + 1)}]`,
-      moduleFile: "TraceClipper.tla",
-      cfgName: `TraceData_${String(index + 1)}`,
-      cfgText: buildTraceConfig(index + 1, 3, 2, 3),
-      expected: "TraceNotAccepted",
-      finalLivenessOnly: true,
-      measureCoverage: false,
-    }),
-  ).every(Boolean);
+  const codeTracesOk = traceMeta
+    .map((meta, index) =>
+      runTlc({
+        label: `TraceData[${String(index + 1)}](${meta.name})`,
+        moduleFile: "TraceClipper.tla",
+        cfgName: `TraceData_${String(index + 1)}`,
+        cfgText: buildTraceConfig(index + 1, meta.coupons, meta.maxInFlight, DEFAULT_REFUSE_LIMIT),
+        expected: "TraceNotAccepted",
+        finalLivenessOnly: true,
+        measureCoverage: false,
+      }),
+    )
+    .every(Boolean);
 
-  const witnesses = parseWitnesses(JSON.parse(readFileSync(WITNESS_FIXTURE, "utf8")));
+  const committedRaw = readFileSync(WITNESS_FIXTURE, "utf8");
+  const witnesses = parseWitnesses(JSON.parse(committedRaw));
   if (witnesses === undefined) {
     process.stderr.write(`FAIL witness drift: ${WITNESS_FIXTURE} failed schema validation\n`);
     return false;
@@ -471,6 +411,18 @@ const runTraceDriftGate = (): boolean => {
     process.stderr.write(`FAIL witness drift: missing outcomes ${missing.join(", ")}\n`);
     return false;
   }
+  const freshWitnesses = generateAllWitnesses(java, jar);
+  const freshRaw = `${JSON.stringify(freshWitnesses, null, 2)}\n`;
+  if (freshRaw !== committedRaw) {
+    process.stderr.write(
+      `FAIL witness drift: ${WITNESS_FIXTURE} is stale; run pnpm generate:drift\n`,
+    );
+    return false;
+  }
+  process.stdout.write(
+    `ok   witness freshness: ${String(witnesses.length)} deterministic TLC witnesses match ${WITNESS_FIXTURE}\n`,
+  );
+
   const witnessModule = renderTraceDataModule(witnesses);
   const witnessesOk = witnesses
     .map((witness, index) =>
@@ -478,7 +430,12 @@ const runTraceDriftGate = (): boolean => {
         label: `Witness(${witness.name})`,
         moduleFile: "TraceClipper.tla",
         cfgName: `Witness_${String(index + 1)}`,
-        cfgText: buildTraceConfig(index + 1, witness.coupons, 1, 2),
+        cfgText: buildTraceConfig(
+          index + 1,
+          witness.coupons,
+          witness.maxInFlight,
+          DEFAULT_REFUSE_LIMIT,
+        ),
         expected: "TraceNotAccepted",
         finalLivenessOnly: true,
         measureCoverage: false,
@@ -487,12 +444,17 @@ const runTraceDriftGate = (): boolean => {
     )
     .every(Boolean);
 
-  const blockedWitness = witnesses.find((w) => w.outcome === "blocked");
   const doneWitness = witnesses.find((w) => w.outcome === "done");
-  if (blockedWitness === undefined || doneWitness === undefined) {
+  const blockedWitness = witnesses.find((w) => w.outcome === "blocked");
+  const stoppedWitness = witnesses.find((w) => w.outcome === "stopped");
+  if (doneWitness === undefined || blockedWitness === undefined || stoppedWitness === undefined) {
     return false;
   }
-  const corrupt = [corruptTraceHideBlocked(blockedWitness), corruptTraceDropRecord(doneWitness)];
+  const corrupt = buildNegativeControls({
+    done: doneWitness,
+    blocked: blockedWitness,
+    stopped: stoppedWitness,
+  });
   const corruptModule = renderTraceDataModule(corrupt);
   const controlsOk = corrupt
     .map((trace, index) =>
@@ -500,7 +462,12 @@ const runTraceDriftGate = (): boolean => {
         label: `TraceControl(${trace.name})`,
         moduleFile: "TraceClipper.tla",
         cfgName: `TraceControl_${String(index + 1)}`,
-        cfgText: buildTraceConfig(index + 1, 1, 1, 2),
+        cfgText: buildTraceConfig(
+          index + 1,
+          trace.coupons,
+          trace.maxInFlight,
+          DEFAULT_REFUSE_LIMIT,
+        ),
         expected: "pass",
         finalLivenessOnly: true,
         measureCoverage: false,

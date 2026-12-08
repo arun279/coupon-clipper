@@ -40,11 +40,21 @@ const killAndReopen = async (sim: FakeChrome) => {
   await sim.worker.onMessage({ type: "hello" }, POPUP_URL);
 };
 
+const traceOf = (name: string, sim: FakeChrome): NamedTrace => {
+  sim.assertInvariants();
+  return {
+    name,
+    coupons: sim.kroger.coupons.length,
+    maxInFlight: sim.maxInFlight,
+    steps: sim.recordedSteps,
+  };
+};
+
 const scenarioHappyPath = async (): Promise<NamedTrace> => {
   const sim = await bootOpen(2, 20);
   await pressClip(sim);
   await sim.advance(300);
-  return { name: "happy_path", steps: sim.recordedSteps };
+  return traceOf("happy_path", sim);
 };
 
 const scenarioStopMidClip = async (): Promise<NamedTrace> => {
@@ -53,7 +63,7 @@ const scenarioStopMidClip = async (): Promise<NamedTrace> => {
   await sim.advance(120);
   await pressStop(sim);
   await sim.advance(200);
-  return { name: "stop_mid_clip", steps: sim.recordedSteps };
+  return traceOf("stop_mid_clip", sim);
 };
 
 const scenarioBlockedKillAndLock = async (): Promise<NamedTrace> => {
@@ -71,14 +81,14 @@ const scenarioBlockedKillAndLock = async (): Promise<NamedTrace> => {
   await killAndReopen(sim);
   await pressClip(sim);
   await sim.advance(60_000);
-  sim.now += 65_000;
+  sim.advanceClock(65_000);
   sim.recordEvent("RetryLockExpires");
   sim.recordEvent("KrogerRecovers");
   sim.kroger.clipMode = "ok";
   sim.kroger.clipDelayMs = 20;
   await pressClip(sim);
   await sim.advance(300);
-  return { name: "blocked_kill_and_lock", steps: sim.recordedSteps };
+  return traceOf("blocked_kill_and_lock", sim);
 };
 
 const scenarioKillMidConnectSweep = async (): Promise<NamedTrace> => {
@@ -91,14 +101,14 @@ const scenarioKillMidConnectSweep = async (): Promise<NamedTrace> => {
   await killAndReopen(sim);
   await sim.advance(30_000);
   if (strayId !== undefined && mark !== undefined) {
-    sim.recordEvent("ConnectAuthLands");
     sim.updateTab(strayId, {
       url: `https://www.kroger.com/savings/cl/coupons/#${mark}`,
       status: "complete",
     });
+    sim.recordEvent("ConnectAuthLands");
   }
   await sim.advance(30_000);
-  return { name: "kill_mid_connect_sweep", steps: sim.recordedSteps };
+  return traceOf("kill_mid_connect_sweep", sim);
 };
 
 const scenarioWatchdogRescue = async (): Promise<NamedTrace> => {
@@ -107,24 +117,32 @@ const scenarioWatchdogRescue = async (): Promise<NamedTrace> => {
   await sim.advance(200);
   sim.recordEvent("DriverCrash");
   await sim.advance(150_000);
-  return { name: "watchdog_rescue", steps: sim.recordedSteps };
+  return traceOf("watchdog_rescue", sim);
 };
 
-const scenarioPendingSettleRecovery = async (): Promise<NamedTrace> => {
+const runToRemoveGate = async (): Promise<{
+  readonly sim: FakeChrome;
+  readonly release: () => void;
+}> => {
   const sim = await bootOpen(2, 20);
   const removeGate = createGate();
   sim.faults.tabRemoveGate = removeGate.promise;
   await pressClip(sim);
   await sim.advance(300);
+  return { sim, release: removeGate.release };
+};
+
+const scenarioPendingSettleRecovery = async (): Promise<NamedTrace> => {
+  const { sim, release } = await runToRemoveGate();
   sim.faults.failStorageSets = 2;
-  removeGate.release();
+  release();
   await sim.flushMicrotasks();
   await sim.advance(30_000);
   sim.faults.failStorageSets = 0;
   sim.recordEvent("PopupClose");
   await openPopup(sim);
   await sim.advance(60_000);
-  return { name: "pending_settle_recovery", steps: sim.recordedSteps };
+  return traceOf("pending_settle_recovery", sim);
 };
 
 const scenarioThreeRefusedFailing = async (): Promise<NamedTrace> => {
@@ -132,7 +150,7 @@ const scenarioThreeRefusedFailing = async (): Promise<NamedTrace> => {
   sim.kroger.clipMode = "refused";
   await pressClip(sim);
   await sim.advance(300);
-  return { name: "three_refused_failing", steps: sim.recordedSteps };
+  return traceOf("three_refused_failing", sim);
 };
 
 const scenarioSigninProbeBlocked = async (): Promise<NamedTrace> => {
@@ -141,7 +159,57 @@ const scenarioSigninProbeBlocked = async (): Promise<NamedTrace> => {
   await pressClip(sim);
   sim.recordEvent("KrogerChanges");
   await sim.advance(200);
-  return { name: "signin_probe_blocked", steps: sim.recordedSteps };
+  return traceOf("signin_probe_blocked", sim);
+};
+
+const scenarioProgressResetsQuiet = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(1, 0);
+  sim.addUserTab("https://www.kroger.com/savings/cl/coupons/", true);
+  sim.recordEvent("UserOpensTab");
+  sim.kroger.clipDelays = [40_000, 40_000, 40_000];
+  await pressClip(sim);
+  await sim.advance(130_000);
+  return traceOf("progress_resets_quiet_and_skips_active", sim);
+};
+
+const scenarioCloseFailAndSweepRetry = async (): Promise<NamedTrace> => {
+  const { sim, release } = await runToRemoveGate();
+  sim.faults.failTabRemoves = 2;
+  release();
+  await sim.flushMicrotasks();
+  await sim.advance(95_000);
+  return traceOf("close_fail_and_sweep_retry", sim);
+};
+
+const scenarioUnavailableResetsRefused = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(1, 20);
+  sim.kroger.coupons = Array.from({ length: 4 }, (_, i) => ({
+    id: `c${String(i + 1)}`,
+    addedToCard: false,
+    canBeAddedToCard: true,
+    specialSavings: [],
+  }));
+  sim.kroger.clipModes = ["refused", "refused", "unavailable", "refused"];
+  await pressClip(sim);
+  await sim.advance(400);
+  return traceOf("unavailable_resets_refused", sim);
+};
+
+const scenarioDrainHaltOrder = async (
+  name: string,
+  modes: Array<FakeChrome["kroger"]["clipMode"]>,
+): Promise<NamedTrace> => {
+  const sim = await bootOpen(2, 0);
+  sim.kroger.clipDelays = [20, 80];
+  sim.kroger.clipModes = [...modes];
+  await pressClip(sim);
+  await sim.advance(110);
+  sim.recordEvent("KrogerChanges");
+  await sim.advance(30);
+  sim.recordEvent("KrogerRecovers");
+  sim.recordEvent("KrogerChanges");
+  await sim.advance(200);
+  return traceOf(name, sim);
 };
 
 export const collectCodeTraces = async (): Promise<readonly NamedTrace[]> => [
@@ -153,4 +221,9 @@ export const collectCodeTraces = async (): Promise<readonly NamedTrace[]> => [
   await scenarioPendingSettleRecovery(),
   await scenarioThreeRefusedFailing(),
   await scenarioSigninProbeBlocked(),
+  await scenarioProgressResetsQuiet(),
+  await scenarioCloseFailAndSweepRetry(),
+  await scenarioUnavailableResetsRefused(),
+  await scenarioDrainHaltOrder("first_halt_kept_in_drain", ["cardFull", "failing"]),
+  await scenarioDrainHaltOrder("blocked_beats_earlier_halt", ["failing", "blocked"]),
 ];

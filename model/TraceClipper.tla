@@ -7,6 +7,21 @@ VARIABLE traceIdx
 
 traceVars == <<vars, traceIdx>>
 
+CurrentRunTabs(tabMap) ==
+    {t \in Tabs : tabMap[t].owner = "extension" /\ tabMap[t].mark = "current" /\ tabMap[t].loc # "none"}
+
+AnyExtTabs(tabMap) ==
+    {t \in Tabs : tabMap[t].owner = "extension" /\ tabMap[t].loc # "none"}
+
+ExtTabLoc(tabMap) ==
+    IF CurrentRunTabs(tabMap) # {}
+    THEN tabMap[CHOOSE t \in CurrentRunTabs(tabMap) : TRUE].loc
+    ELSE IF AnyExtTabs(tabMap) # {}
+    THEN tabMap[CHOOSE t \in AnyExtTabs(tabMap) : TRUE].loc
+    ELSE "none"
+
+ExtTabCount(tabMap) == Cardinality(AnyExtTabs(tabMap))
+
 ActionNamed(name) ==
     \/ (name = "WakeWorker" /\ WakeWorker)
     \/ (name = "ReconcileGet" /\ ReconcileGet)
@@ -56,6 +71,7 @@ ActionNamed(name) ==
     \/ (name = "SignInLoadFails" /\ \E t \in Tabs : SignInLoadFails(t))
     \/ (name = "ConnectAuthLands" /\ \E t \in Tabs : ConnectAuthLands(t))
     \/ (name = "UserClosesTab" /\ \E t \in Tabs : UserClosesTab(t))
+    \/ (name = "UserOpensTab" /\ \E t \in Tabs : UserOpensTab(t))
     \/ (name = "KrogerChanges" /\ \E s \in KrogerStates \ {"ok"} : KrogerChanges(s))
     \/ (name = "KrogerRecovers" /\ KrogerRecovers)
     \/ (name = "SessionLapses" /\ \E s \in {"lapsed", "out"} : SessionLapses(s))
@@ -67,12 +83,20 @@ ActionNamed(name) ==
 MatchesObs(obs) ==
     /\ storedRun'.active = obs.storedActive
     /\ storedRun'.stop = obs.storedStop
-    /\ (obs.checkStoredOutcome => storedRun'.outcome = obs.storedOutcome)
+    /\ ((driver'.phase = "decide" /\ obs.action # "DriverDecide") \/ storedRun'.outcome = obs.storedOutcome)
     /\ lastOutcome' = obs.lastOutcome
     /\ (sweepMarks' # {}) = obs.sweepNonEmpty
     /\ (resweepMarks' # {}) = obs.resweepNonEmpty
     /\ ((obs.action = "WakeWorker" /\ installWake) \/ alarmArmed' = obs.alarmArmed)
     /\ retryLocked' = obs.retryLocked
+    /\ faults' = obs.faults
+    /\ ExtTabLoc(tabs') = obs.extTabLoc
+    /\ ExtTabCount(tabs') = obs.extTabCount
+    /\ worker'.quietTicks = obs.quietTicks
+    /\ worker'.pendingSettle = obs.pendingSettle
+    /\ IF obs.action = "ClipLands"
+       THEN Len(clipReplies') > 0 /\ clipReplies'[Len(clipReplies')] = obs.clipReply
+       ELSE obs.clipReply = "none"
 
 TraceInit ==
     /\ Init

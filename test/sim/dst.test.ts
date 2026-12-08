@@ -58,7 +58,7 @@ const runCommand = async (sim: FakeChrome, cmd: SimCommand) => {
       await sim.advance(cmd.ms);
       break;
     case "catchUpAlarm":
-      sim.now += 1_000;
+      sim.advanceClock(1_000);
       await sim.fireAlarmNow();
       break;
     case "killWorker":

@@ -25,7 +25,7 @@ const startRun = async (sim: FakeChrome) => {
 };
 
 const stepAlarm = async (sim: FakeChrome, deltaMs: number) => {
-  sim.now += deltaMs;
+  sim.advanceClock(deltaMs);
   await sim.fireAlarmNow();
 };
 
@@ -405,7 +405,7 @@ describe("worker watchdog, catch-up spacing, pendingSettle, and fault handling",
       sim.plantExtensionTab(strayPending, signinUrlFor(deadPendingMark));
     }
     const hello = await sim.worker.onMessage({ type: "hello" }, POPUP_URL);
-    expect(hello).toMatchObject({ state: { run: null, last: { outcome: "interrupted" } } });
+    expect(hello).toMatchObject({ state: { run: null, last: { outcome: "nothingToClip" } } });
     expect(sim.tabs.has(strayPending)).toBe(false);
     expect(sim.trace).toContain("RescueQuery");
     expect(sim.alarms.has(ALARM_NAME)).toBe(true);
@@ -600,10 +600,10 @@ describe("worker watchdog, catch-up spacing, pendingSettle, and fault handling",
     const queryGate = createGate();
     simSweep.faults.tabQueryGate = queryGate.promise;
     const queriesBefore = simSweep.tabQueryCalls;
-    simSweep.now += 30_000;
+    simSweep.advanceClock(30_000);
     const firstAlarm = simSweep.worker.onAlarm(ALARM_NAME);
     await simSweep.flushMicrotasks();
-    simSweep.now += 30_000;
+    simSweep.advanceClock(30_000);
     await simSweep.worker.onAlarm(ALARM_NAME);
     expect(simSweep.tabQueryCalls).toBe(queriesBefore + 1);
     queryGate.release();
@@ -763,5 +763,106 @@ describe("worker watchdog, catch-up spacing, pendingSettle, and fault handling",
     await stepAlarm(simActiveSweep, 30_000);
     expect(simActiveSweep.readStored().resweep).toEqual([]);
     expect(simActiveSweep.alarms.has(ALARM_NAME)).toBe(true);
+  });
+
+  it("preserves blocked outcome and retry lock even when blocked write-ahead and settle storage writes fail", async () => {
+    const sim = new FakeChrome(2);
+    sim.kroger.clipMode = "blocked";
+    sim.kroger.clipDelayMs = 100;
+    sim.kroger.retryAfter = "120";
+    await startRun(sim);
+    await sim.advance(150);
+    sim.faults.failStorageSets = 2;
+    await sim.advance(200);
+    const hello = await sim.sendMessage({ type: "hello" }, POPUP_URL);
+    expect(hello).toMatchObject({ state: { run: null, last: { outcome: "blocked" } } });
+    expect(sim.readStored().last?.retryAt).not.toBeNull();
+    expect(await sim.sendMessage({ type: "clip", windowId: WIN }, POPUP_URL)).toMatchObject({
+      locked: true,
+    });
+    sim.assertInvariants();
+
+    const simTripleFail = new FakeChrome(1);
+    simTripleFail.kroger.clipMode = "blocked";
+    simTripleFail.kroger.clipDelayMs = 100;
+    simTripleFail.kroger.retryAfter = "120";
+    await startRun(simTripleFail);
+    await simTripleFail.advance(150);
+    simTripleFail.faults.failStorageSets = 3;
+    await simTripleFail.advance(200);
+    expect(simTripleFail.readStored().run).not.toBeNull();
+    const recovered = await simTripleFail.sendMessage({ type: "hello" }, POPUP_URL);
+    expect(recovered).toMatchObject({ state: { run: null, last: { outcome: "blocked" } } });
+    expect(simTripleFail.readStored().last?.retryAt).not.toBeNull();
+    simTripleFail.assertInvariants();
+  });
+
+  it("settles clip waiters and handles alarm.clear rejection cleanly when alarm create and clear both fail", async () => {
+    const sim = new FakeChrome(2);
+    sim.faults.failAlarmCreates = 1;
+    sim.faults.failAlarmClears = 1;
+    expect(await sim.sendMessage({ type: "clip", windowId: WIN }, POPUP_URL)).toEqual({
+      error: "interrupted",
+    });
+
+    const simIdleClear = new FakeChrome(2);
+    await simIdleClear.worker.startup();
+    simIdleClear.alarms.set(ALARM_NAME, {
+      periodInMinutes: 0.5,
+      nextDueAt: simIdleClear.now + 30_000,
+    });
+    simIdleClear.faults.failAlarmClears = 1;
+    simIdleClear.trace = [];
+    await simIdleClear.advance(30_000);
+    expect(simIdleClear.trace).toEqual(["OnAlarm"]);
+    expect(simIdleClear.alarms.has(ALARM_NAME)).toBe(true);
+  });
+
+  it("persists stop behind an in-flight recordRun write so a kill still settles as stopped", async () => {
+    const sim = new FakeChrome(2);
+    const recordGate = createGate();
+    sim.faults.storageSetGate = recordGate.promise;
+    const clipPromise = sim.worker.onMessage({ type: "clip", windowId: WIN }, POPUP_URL);
+    await sim.flushMicrotasks();
+    const stopPromise = sim.worker.onMessage({ type: "stop" }, POPUP_URL);
+    await sim.flushMicrotasks();
+    recordGate.release();
+    expect(await settledWithin(clipPromise)).toEqual({ started: true });
+    expect(await settledWithin(stopPromise)).toEqual({ ok: true });
+    expect(sim.readStored().run?.stop).toBe(true);
+    sim.killWorker();
+    const hello = await sim.sendMessage({ type: "hello" }, POPUP_URL);
+    expect(hello).toMatchObject({ state: { run: null, last: { outcome: "stopped" } } });
+  });
+
+  it("keeps the watchdog working across backward wall-clock jumps and negative monotonic deltas", async () => {
+    const sim = new FakeChrome(2);
+    sim.faults.autoRedirectDelayMs = null;
+    await startRun(sim);
+    await stepAlarm(sim, 30_000);
+    sim.now -= 3_600_000;
+    await stepAlarm(sim, 30_000);
+    await stepAlarm(sim, 30_000);
+    expect(sim.readStored()).toMatchObject({ run: null, last: { outcome: "interrupted" } });
+
+    const simNeg = new FakeChrome(2);
+    simNeg.faults.autoRedirectDelayMs = null;
+    await startRun(simNeg);
+    await stepAlarm(simNeg, 30_000);
+    simNeg.uptimeMs -= 5_000;
+    await simNeg.fireAlarmNow();
+    simNeg.uptimeMs += 30_000;
+    await simNeg.fireAlarmNow();
+    expect(simNeg.readStored()).toMatchObject({ run: null, last: { outcome: "interrupted" } });
+  });
+
+  it("retries setAccessLevel TRUSTED_CONTEXTS on reconcile when an earlier attempt failed", async () => {
+    const sim = new FakeChrome(2);
+    sim.faults.failAccessLevel = 1;
+    await sim.worker.startup();
+    expect(sim.accessLevel).toBeNull();
+    const hello = await sim.sendMessage({ type: "hello" }, POPUP_URL);
+    expect(hello).toMatchObject({ state: { run: null, last: null } });
+    expect(sim.accessLevel).toBe("TRUSTED_CONTEXTS");
   });
 });

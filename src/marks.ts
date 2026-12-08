@@ -10,7 +10,7 @@ type Place = "ready" | "waiting" | "signinLoaded" | "refused" | "unreadable";
 export const isMark = (value: unknown): value is Mark =>
   typeof value === "string" && MARK.test(value);
 
-export const newMark = (uuid: () => string = () => crypto.randomUUID()): Mark => {
+export const newMark = (uuid: () => string): Mark => {
   const candidate = `cc-${uuid()}`;
   if (isMark(candidate)) {
     return candidate;

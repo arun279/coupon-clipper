@@ -10,6 +10,7 @@ import {
   STORAGE_KEY,
   type TabRemovedListener,
   type TabUpdatedListener,
+  type TraceSnapshot,
   type WorkerBrowser,
   type WorkerController,
   type WorkerEnv,
@@ -18,17 +19,23 @@ import {
 import { toMark, toTabId } from "../brands.ts";
 import { clipReply, json, listBody, preferences } from "../replies.ts";
 
-const DEFERRED_OUTCOME_ACTIONS = new Set([
-  "DriverOpen",
-  "DriverKeep",
-  "DriverPoll",
-  "DriverProbe",
-  "DriverAccess",
-  "DriverContext",
-  "DriverList",
-  "DriverClipDone",
-  "DriverTotals",
+const FAULT_ACTIONS = new Set([
+  "KrogerChanges",
+  "SessionLapses",
+  "GoOffline",
+  "DriverCrash",
+  "SignInLoadFails",
 ]);
+
+export type BoundaryKind =
+  | "tabCreate"
+  | "tabUpdate"
+  | "tabRemove"
+  | "pref"
+  | "list"
+  | "clip"
+  | "totals"
+  | "probe";
 
 export interface SimTab {
   readonly id: TabId;
@@ -39,6 +46,7 @@ export interface SimTab {
   discarded: boolean;
   autoDiscardable: boolean;
   readonly owner: "extension" | "user";
+  simLoc?: string | undefined;
 }
 
 interface ScheduledTimer {
@@ -86,7 +94,9 @@ export const createGate = (): Gate => {
 export interface SimFaults {
   failStorageSets: number;
   failStorageGets: number;
+  failAccessLevel: number;
   failAlarmCreates: number;
+  failAlarmClears: number;
   failTabCreates: number;
   failTabUpdates: number;
   failTabRemoves: number;
@@ -125,6 +135,7 @@ export interface KrogerBehavior {
     | "failing"
     | "signedOut"
     | "outdated";
+  clipModes: Array<KrogerBehavior["clipMode"]>;
   totalsBlocked: boolean;
   retryAfter: string | null;
   clipDelayMs: number;
@@ -135,7 +146,9 @@ export const POPUP_URL = "chrome-extension://abcdefghijklmnop/popup.html";
 
 export class FakeChrome {
   now = 1_700_000_000_000;
+  uptimeMs = 0;
   online = true;
+  session: "in" | "lapsed" | "out" = "in";
   hostAccess = true;
   storage = new Map<string, unknown>();
   alarms = new Map<string, { readonly periodInMinutes: number; nextDueAt: number }>();
@@ -150,18 +163,26 @@ export class FakeChrome {
   maxStoredBytes = 0;
   activeClips = 0;
   peakClips = 0;
+  faultCount = 0;
   requests: Request[] = [];
   trace: string[] = [];
   recordedSteps: TraceStep[] = [];
   sawRefusalInCurrentRun = false;
+  invariantViolation: Error | null = null;
+  beforeBoundary: ((kind: BoundaryKind) => Promise<void> | undefined) | undefined;
   worker: WorkerController;
   readonly maxInFlight: number;
   private readonly traceEnabled: boolean;
+  private lastQuietTicks = 0;
+  private lastPendingSettle = false;
+  private currentExtTabId: TabId | null = null;
 
   faults: SimFaults = {
     failStorageSets: 0,
     failStorageGets: 0,
+    failAccessLevel: 0,
     failAlarmCreates: 0,
+    failAlarmClears: 0,
     failTabCreates: 0,
     failTabUpdates: 0,
     failTabRemoves: 0,
@@ -190,6 +211,7 @@ export class FakeChrome {
     prefMode: "ok",
     mutateCouponsOnClip: false,
     clipMode: "ok",
+    clipModes: [],
     totalsBlocked: false,
     retryAfter: "60",
     clipDelayMs: 0,
@@ -240,7 +262,7 @@ export class FakeChrome {
 
   updateTab(
     id: TabId,
-    patch: Partial<Pick<SimTab, "url" | "status" | "active" | "frozen" | "discarded">>,
+    patch: Partial<Pick<SimTab, "url" | "status" | "active" | "frozen" | "discarded" | "simLoc">>,
   ) {
     const tab = this.tabs.get(id);
     if (tab === undefined) {
@@ -252,29 +274,92 @@ export class FakeChrome {
     }
   }
 
-  recordEvent(action: string, checkStoredOutcome = !DEFERRED_OUTCOME_ACTIONS.has(action)) {
+  private inferTabLoc(tab: SimTab): string {
+    if (tab.simLoc !== undefined) {
+      return tab.simLoc;
+    }
+    if (tab.url === undefined) {
+      return "login";
+    }
+    if (tab.url.includes("/signin")) {
+      if (tab.status === "loading") {
+        return "signin";
+      }
+      return this.faults.signInOutcome === "errorPage" ? "errorPage" : "refused";
+    }
+    if (tab.url.includes("/connect-auth")) {
+      return "connect";
+    }
+    if (tab.url.includes("/savings/cl/coupons/")) {
+      return "coupons";
+    }
+    return tab.url.startsWith("https://www.kroger.com/") ? "otherKroger" : "away";
+  }
+
+  private projectExtTabs(stored: Stored): {
+    readonly extTabLoc: string;
+    readonly extTabCount: number;
+  } {
+    const extTabs = [...this.tabs.values()].filter((tab) => tab.owner === "extension");
+    if (extTabs.length === 0) {
+      return { extTabLoc: "none", extTabCount: 0 };
+    }
+    const runMark = stored.run?.mark;
+    const current =
+      (runMark !== undefined
+        ? extTabs.find((t) => t.url?.includes(runMark) === true)
+        : undefined) ??
+      (this.currentExtTabId !== null
+        ? extTabs.find((t) => t.id === this.currentExtTabId)
+        : undefined) ??
+      extTabs[0];
+    return {
+      extTabLoc: current === undefined ? "none" : this.inferTabLoc(current),
+      extTabCount: extTabs.length,
+    };
+  }
+
+  recordEvent(action: string, clipReplyTag = "none", snapshot?: TraceSnapshot) {
+    if (FAULT_ACTIONS.has(action)) {
+      this.faultCount += 1;
+    }
+    if (snapshot !== undefined) {
+      this.lastQuietTicks = snapshot.quietTicks;
+      this.lastPendingSettle = snapshot.pendingSettle;
+    }
     const stored = this.readStored();
     const retryLocked =
       stored.last?.outcome === "blocked" &&
       stored.last.retryAt !== null &&
       stored.last.retryAt > this.now;
+    const { extTabLoc, extTabCount } = this.projectExtTabs(stored);
     this.recordedSteps.push({
       action,
       storedActive: stored.run !== null,
       storedStop: stored.run?.stop === true,
       storedOutcome: stored.run?.outcome?.outcome ?? "none",
-      checkStoredOutcome,
       lastOutcome: stored.last?.outcome ?? "none",
       sweepNonEmpty: stored.sweep.length > 0,
       resweepNonEmpty: stored.resweep.length > 0,
       alarmArmed: this.alarms.has(ALARM_NAME),
       retryLocked,
+      faults: this.faultCount,
+      extTabLoc,
+      extTabCount,
+      quietTicks: this.lastQuietTicks,
+      pendingSettle: this.lastPendingSettle,
+      clipReply: action === "ClipLands" ? clipReplyTag : "none",
     });
   }
 
   userCloseTab(id: TabId) {
-    if (!this.tabs.delete(id)) {
+    const tab = this.tabs.get(id);
+    if (tab === undefined) {
       return;
+    }
+    this.tabs.delete(id);
+    if (tab.owner === "extension") {
+      this.faultCount += 1;
     }
     this.recordEvent("UserClosesTab");
     for (const listener of [...this.workerRemovedListeners]) {
@@ -289,6 +374,12 @@ export class FakeChrome {
       timer.cancelled = true;
     }
     this.timers = [];
+    this.activeClips = 0;
+    this.lastQuietTicks = 0;
+    this.lastPendingSettle = false;
+    if (this.sawRefusalInCurrentRun && this.readStored().run?.outcome?.outcome !== "blocked") {
+      this.sawRefusalInCurrentRun = false;
+    }
     this.recordEvent("KillWorker");
     this.worker = this.spawnWorker();
     return this.worker;
@@ -304,6 +395,11 @@ export class FakeChrome {
 
   async sendMessage(payload: unknown, senderUrl: string | undefined = POPUP_URL) {
     return await settledWithin(this.worker.onMessage(payload, senderUrl));
+  }
+
+  advanceClock(ms: number) {
+    this.now += ms;
+    this.uptimeMs += ms;
   }
 
   async advance(ms: number): Promise<void> {
@@ -325,11 +421,13 @@ export class FakeChrome {
         alarm !== undefined && alarm.nextDueAt <= target ? alarm.nextDueAt : undefined;
       if (nextTimer !== undefined && (alarmDue === undefined || nextTimer.dueAt <= alarmDue)) {
         nextTimer.cancelled = true;
+        this.uptimeMs += Math.max(0, nextTimer.dueAt - this.now);
         this.now = nextTimer.dueAt;
         nextTimer.fn();
         await this.flushMicrotasks();
         stepped = true;
       } else if (alarm !== undefined && alarmDue !== undefined) {
+        this.uptimeMs += Math.max(0, alarmDue - this.now);
         this.now = alarmDue;
         alarm.nextDueAt = this.now + Math.round(alarm.periodInMinutes * 60_000);
         this.recordEvent("AlarmFire");
@@ -338,6 +436,7 @@ export class FakeChrome {
         stepped = true;
       }
     }
+    this.uptimeMs += Math.max(0, target - this.now);
     this.now = target;
     await this.flushMicrotasks();
   }
@@ -348,7 +447,7 @@ export class FakeChrome {
     await this.flushMicrotasks();
   }
 
-  assertInvariants() {
+  private checkInvariantsNow() {
     if (this.closedUserTabs.length > 0) {
       throw new Error(`Invariant NeverClosesUsersTab violated: ${this.closedUserTabs.join(",")}`);
     }
@@ -369,9 +468,24 @@ export class FakeChrome {
         throw new Error(`Invariant OneRunTab violated: ${String(matchingRunTabs.length)} tabs`);
       }
     }
+    if (this.sawRefusalInCurrentRun && stored.run === null) {
+      if (stored.last?.outcome !== "blocked" || stored.last.retryAt === null) {
+        throw new Error(
+          `Invariant RefusalIsShown violated: last=${stored.last?.outcome ?? "none"} retryAt=${String(stored.last?.retryAt ?? null)}`,
+        );
+      }
+      this.sawRefusalInCurrentRun = false;
+    }
     if (this.badgeText.length > 4) {
       throw new Error(`Badge exceeds 4 chars: "${this.badgeText}"`);
     }
+  }
+
+  assertInvariants() {
+    if (this.invariantViolation !== null) {
+      throw this.invariantViolation;
+    }
+    this.checkInvariantsNow();
   }
 
   plantExtensionTab(id: TabId, url: string) {
@@ -452,36 +566,39 @@ export class FakeChrome {
         return;
       }
       if (outcome === "coupons") {
-        this.recordEvent("SignInLands");
         this.updateTab(tabId, { url: "https://www.kroger.com/connect-auth", status: "complete" });
+        this.recordEvent("SignInLands");
         this.schedule(() => {
           if (!this.tabs.has(tabId)) {
             return;
           }
-          this.recordEvent("ConnectAuthLands");
           this.updateTab(tabId, {
             url: `https://www.kroger.com${redirectTarget}`,
             status: "complete",
           });
+          this.recordEvent("ConnectAuthLands");
         }, delay);
       } else if (outcome === "login") {
-        this.recordEvent("SignInLands");
         this.updateTab(tabId, { url: undefined, status: "complete" });
+        this.recordEvent("SignInLands");
       } else if (outcome === "otherKroger") {
-        this.recordEvent("SignInLands");
         this.updateTab(tabId, { url: "https://www.kroger.com/savings", status: "complete" });
-      } else if (outcome === "errorPage") {
-        this.recordEvent("SignInLoadFails");
-        this.updateTab(tabId, { url, status: "complete" });
-      } else {
         this.recordEvent("SignInLands");
+      } else if (outcome === "errorPage") {
         this.updateTab(tabId, { url, status: "complete" });
+        this.recordEvent("SignInLoadFails");
+      } else {
+        this.updateTab(tabId, { url, status: "complete" });
+        this.recordEvent("SignInLands");
       }
     }, delay);
   }
 
   private respondToPreferences(): Reply {
     this.prefCalls += 1;
+    if (this.session !== "in") {
+      return json(401, {});
+    }
     if (this.kroger.prefMode === "empty" || (this.kroger.prefEmptyOnce && this.prefCalls === 1)) {
       return json(200, { data: {} });
     }
@@ -491,11 +608,14 @@ export class FakeChrome {
     if (this.kroger.prefMode === "outdated") {
       return json(404, { error: "moved" });
     }
+    if (this.kroger.clipMode === "blocked" && this.faults.signInOutcome === "otherKroger") {
+      return json(429, {}, this.kroger.retryAfter);
+    }
     return json(200, preferences);
   }
 
-  private markClippedCoupon(body: string | null) {
-    if (this.kroger.clipMode !== "ok" || !this.kroger.mutateCouponsOnClip) {
+  private markClippedCoupon(body: string | null, mode: KrogerBehavior["clipMode"]) {
+    if (mode !== "ok" || !this.kroger.mutateCouponsOnClip) {
       return;
     }
     const parsed: unknown = JSON.parse(body ?? "{}");
@@ -510,65 +630,116 @@ export class FakeChrome {
     }
   }
 
-  private respondToKroger(request: Request): Reply {
+  private respondToKroger(request: Request): { readonly reply: Reply; readonly clipTag: string } {
     this.requests.push(request);
     if (request.path.includes("/preferences")) {
-      return this.respondToPreferences();
+      return { reply: this.respondToPreferences(), clipTag: "none" };
     }
     if (request.path.includes("page.size=1&")) {
-      return this.kroger.totalsBlocked
-        ? json(403, {}, this.kroger.retryAfter)
-        : json(200, listBody([], false));
+      if (this.kroger.totalsBlocked) {
+        this.sawRefusalInCurrentRun = true;
+        return { reply: json(403, {}, this.kroger.retryAfter), clipTag: "none" };
+      }
+      if (this.session !== "in") {
+        return { reply: json(401, {}), clipTag: "none" };
+      }
+      return { reply: json(200, listBody([], false)), clipTag: "none" };
     }
     if (request.path.includes("/coupons")) {
-      return json(200, listBody(this.kroger.coupons, false));
+      if (this.session !== "in") {
+        return { reply: json(401, {}), clipTag: "none" };
+      }
+      if (this.kroger.prefMode === "failing") {
+        return { reply: json(503, {}), clipTag: "none" };
+      }
+      if (this.kroger.prefMode === "outdated") {
+        return { reply: json(404, { error: "moved" }), clipTag: "none" };
+      }
+      return { reply: json(200, listBody(this.kroger.coupons, false)), clipTag: "none" };
     }
-    this.markClippedCoupon(request.body);
-    return this.respondToClip();
+    const mode =
+      this.session !== "in" ? "signedOut" : (this.kroger.clipModes.shift() ?? this.kroger.clipMode);
+    this.markClippedCoupon(request.body, mode);
+    return this.respondToClip(mode);
   }
 
-  private respondToClip(): Reply {
-    switch (this.kroger.clipMode) {
+  private respondToClip(mode: KrogerBehavior["clipMode"]): {
+    readonly reply: Reply;
+    readonly clipTag: string;
+  } {
+    switch (mode) {
       case "ok":
-        return clipReply("success");
+        return { reply: clipReply("success"), clipTag: "clipped" };
       case "alreadyClipped":
-        return clipReply("alreadyAdded");
+        this.faultCount += 1;
+        return { reply: clipReply("alreadyAdded"), clipTag: "alreadyClipped" };
       case "unavailable":
-        return clipReply("notAvailable");
+        this.faultCount += 1;
+        return { reply: clipReply("notAvailable"), clipTag: "unavailable" };
       case "refused":
-        return json(422, { errors: { code: "CouponExpired" } });
+        this.faultCount += 1;
+        return { reply: json(422, { errors: { code: "CouponExpired" } }), clipTag: "refused" };
       case "cardFull":
-        return json(422, { errors: { code: "TooManyCouponsOnCard" } });
+        return {
+          reply: json(422, { errors: { code: "TooManyCouponsOnCard" } }),
+          clipTag: "cardFull",
+        };
       case "blocked":
         this.sawRefusalInCurrentRun = true;
-        return json(429, {}, this.kroger.retryAfter);
+        return { reply: json(429, {}, this.kroger.retryAfter), clipTag: "blocked" };
       case "failing":
-        return json(503, {});
+        return { reply: json(503, {}), clipTag: "failing" };
       case "signedOut":
-        return json(401, {});
+        return { reply: json(401, {}), clipTag: "signedOut" };
       case "outdated":
-        return json(200, { unexpected: true });
+        return { reply: json(200, { unexpected: true }), clipTag: "outdated" };
     }
   }
 
-  private executeInTab(tabId: TabId, request: Request | undefined): Promise<unknown> {
-    const tab = this.tabs.get(tabId);
-    if (tab === undefined) {
-      return Promise.reject(new Error(`No tab with id: ${String(tabId)}`));
+  private async waitBoundary(kind: BoundaryKind): Promise<void> {
+    const gate = this.beforeBoundary?.(kind);
+    if (gate !== undefined) {
+      await gate;
     }
+  }
+
+  private boundaryOf(request: Request): BoundaryKind {
+    if (request.path.includes("/preferences")) {
+      return "pref";
+    }
+    if (request.path.includes("page.size=1&")) {
+      return "totals";
+    }
+    return request.path.includes("/coupons") ? "list" : "clip";
+  }
+
+  private requireLiveTab(tabId: TabId): SimTab {
+    const tab = this.requireTab(tabId);
     if (tab.frozen || tab.discarded) {
-      return Promise.reject(new Error("Tab is frozen or discarded"));
+      throw new Error("Tab is frozen or discarded");
     }
+    return tab;
+  }
+
+  private async probeInTab(tabId: TabId): Promise<unknown> {
+    await this.waitBoundary("probe");
+    const tab = this.requireLiveTab(tabId);
+    if (this.faults.signInOutcome === "errorPage") {
+      throw new Error("Frame with ID 0 is showing error page");
+    }
+    return [{ frameId: 0, result: tab.url ?? "" }];
+  }
+
+  private async executeInTab(tabId: TabId, request: Request | undefined): Promise<unknown> {
     if (request === undefined) {
-      if (this.faults.signInOutcome === "errorPage") {
-        return Promise.reject(new Error("Frame with ID 0 is showing error page"));
-      }
-      return Promise.resolve([{ frameId: 0, result: tab.url ?? "" }]);
+      return await this.probeInTab(tabId);
     }
-    if (tab.url?.startsWith("https://www.kroger.com/") !== true) {
-      return Promise.resolve([{ frameId: 0, result: { tag: "offOrigin" } satisfies PageResult }]);
+    const tabBefore = this.requireLiveTab(tabId);
+    if (tabBefore.url?.startsWith("https://www.kroger.com/") !== true) {
+      return [{ frameId: 0, result: { tag: "offOrigin" } satisfies PageResult }];
     }
-    const isClip = request.path.includes("/clip-unclip");
+    const kind = this.boundaryOf(request);
+    const isClip = kind === "clip";
     if (isClip) {
       this.activeClips += 1;
       this.peakClips = Math.max(this.peakClips, this.activeClips);
@@ -580,21 +751,36 @@ export class FakeChrome {
       if (!this.tabs.has(tabId)) {
         return Promise.reject(new Error("Tab closed"));
       }
-      const reply = this.respondToKroger(request);
+      const { reply, clipTag } = this.respondToKroger(request);
       if (isClip) {
-        this.recordEvent("ClipLands");
+        this.recordEvent("ClipLands", clipTag);
       }
       return [{ frameId: 0, result: { tag: "reply", ...reply } satisfies PageResult }];
     };
+    const boundaryGate = this.beforeBoundary?.(kind);
+    if (boundaryGate !== undefined) {
+      await boundaryGate;
+      return finish();
+    }
     const clipDelay = isClip ? (this.kroger.clipDelays.shift() ?? this.kroger.clipDelayMs) : 0;
     if (isClip && clipDelay > 0) {
-      return new Promise((resolve, reject) => {
+      return await new Promise((resolve, reject) => {
         this.schedule(() => {
           Promise.resolve(finish()).then(resolve, reject);
         }, clipDelay);
       });
     }
-    return Promise.resolve(finish());
+    return finish();
+  }
+
+  private recordInvariantCheck() {
+    try {
+      this.checkInvariantsNow();
+    } catch (error: unknown) {
+      if (this.invariantViolation === null) {
+        this.invariantViolation = error instanceof Error ? error : new Error(String(error));
+      }
+    }
   }
 
   private buildBrowser(): WorkerBrowser {
@@ -622,6 +808,7 @@ export class FakeChrome {
             this.storageSetCalls += 1;
             if (this.faults.failStorageSets > 0) {
               this.faults.failStorageSets -= 1;
+              this.faultCount += 1;
               throw new Error("storage.set failed");
             }
             for (const [key, value] of Object.entries(items)) {
@@ -631,9 +818,13 @@ export class FakeChrome {
               }
               this.storage.set(key, JSON.parse(serialized));
             }
-            this.assertInvariants();
+            this.recordInvariantCheck();
           },
           setAccessLevel: async ({ accessLevel }) => {
+            if (this.faults.failAccessLevel > 0) {
+              this.faults.failAccessLevel -= 1;
+              throw new Error("storage.setAccessLevel failed");
+            }
             this.accessLevel = accessLevel;
           },
         },
@@ -650,14 +841,22 @@ export class FakeChrome {
             nextDueAt: this.now + Math.round(info.periodInMinutes * 60_000),
           });
         },
-        clear: async (name) => this.alarms.delete(name),
+        clear: async (name) => {
+          if (this.faults.failAlarmClears > 0) {
+            this.faults.failAlarmClears -= 1;
+            throw new Error("alarms.clear failed");
+          }
+          return this.alarms.delete(name);
+        },
       },
       tabs: {
         create: async ({ url, active, windowId }) => {
           await this.takeGate("tabCreateGate");
+          await this.waitBoundary("tabCreate");
           this.tabCreateCalls.push({ active, windowId });
           if (this.faults.failTabCreates > 0) {
             this.faults.failTabCreates -= 1;
+            this.faultCount += 1;
             throw new Error(windowId === undefined ? "tabs.create failed" : "window gone");
           }
           if (this.faults.missingTabIdOnCreate) {
@@ -676,10 +875,12 @@ export class FakeChrome {
             owner: "extension",
           };
           this.tabs.set(id, tab);
+          this.currentExtTabId = id;
           this.scheduleRedirect(id, url);
           return this.toWorkerTab(tab);
         },
         update: async (tabId, { autoDiscardable }) => {
+          await this.waitBoundary("tabUpdate");
           if (this.faults.dropTabOnNextUpdate) {
             this.faults.dropTabOnNextUpdate = false;
             this.tabs.delete(tabId);
@@ -687,6 +888,7 @@ export class FakeChrome {
           const tab = this.requireTab(tabId);
           if (this.faults.failTabUpdates > 0) {
             this.faults.failTabUpdates -= 1;
+            this.faultCount += 1;
             throw new Error("tabs.update failed");
           }
           tab.autoDiscardable = autoDiscardable;
@@ -701,6 +903,7 @@ export class FakeChrome {
         },
         remove: async (tabId) => {
           await this.takeGate("tabRemoveGate");
+          await this.waitBoundary("tabRemove");
           if (this.faults.dropTabOnNextRemove) {
             this.faults.dropTabOnNextRemove = false;
             this.tabs.delete(tabId);
@@ -709,6 +912,7 @@ export class FakeChrome {
           const tab = this.requireTab(tabId);
           if (this.faults.failTabRemoves > 0) {
             this.faults.failTabRemoves -= 1;
+            this.faultCount += 1;
             throw new Error("tabs.remove failed");
           }
           if (tab.owner === "user") {
@@ -759,10 +963,16 @@ export class FakeChrome {
         },
       },
       permissions: {
-        contains: async (permissions) =>
-          this.hostAccess &&
-          permissions.origins.length === 1 &&
-          permissions.origins[0] === "https://www.kroger.com/*",
+        contains: async (permissions) => {
+          const ok =
+            this.hostAccess &&
+            permissions.origins.length === 1 &&
+            permissions.origins[0] === "https://www.kroger.com/*";
+          if (!ok) {
+            this.faultCount += 1;
+          }
+          return ok;
+        },
       },
       action: {
         setBadgeText: async ({ text }) => {
@@ -779,14 +989,18 @@ export class FakeChrome {
     const env: WorkerEnv = {
       popupUrl: POPUP_URL,
       now: () => this.now,
+      monotonicNow: () => this.uptimeMs,
       newMark: () => this.nextMark(),
       isOnline: () => this.online,
       scheduleTimeout: (fn, ms) => this.schedule(fn, ms),
       maxInFlight: this.maxInFlight,
       trace: this.traceEnabled
-        ? (action) => {
+        ? (action, snapshot) => {
+            if (action === "DriverRecord") {
+              this.sawRefusalInCurrentRun = false;
+            }
             this.trace.push(action);
-            this.recordEvent(action);
+            this.recordEvent(action, "none", snapshot);
           }
         : undefined,
       browser: this.buildBrowser(),

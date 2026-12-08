@@ -12,7 +12,7 @@ CONSTANTS
     DisabledScenarios
 
 ASSUME
-    /\ Coupons \in 1..3
+    /\ Coupons \in 1..4
     /\ MaxInFlight \in 1..2
     /\ RefuseLimit \in 1..3
     /\ MaxKills \in Nat
