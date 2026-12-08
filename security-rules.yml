@@ -66,3 +66,16 @@ rules:
           - metavariable-regex:
               metavariable: $FILE
               regex: ^["'`](https?:)?//
+
+  - id: test-clock-limits
+    languages: [typescript]
+    severity: ERROR
+    message: A unit test must never fail because a timer ran out. Use fake timers and assert what has settled.
+    paths:
+      include: ["test/**/*.test.ts"]
+    pattern-either:
+      - pattern: vi.waitFor(...)
+      - pattern: vi.waitUntil(...)
+      - pattern: expect.poll(...)
+      - pattern: "{..., timeout: $LIMIT, ...}"
+      - pattern: "{..., interruptAfterTimeLimit: $LIMIT, ...}"

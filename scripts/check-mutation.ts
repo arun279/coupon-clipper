@@ -1,4 +1,6 @@
 import { readFileSync } from "node:fs";
+import { at, isObject } from "../src/shape.ts";
+import { scoreOf } from "./mutation-score.ts";
 
 const REPORT = "reports/mutation/mutation.json";
 
@@ -9,48 +11,33 @@ const minimumScore = new Map([
   ["src/marks.ts", 90],
   ["src/shape.ts", 90],
   ["src/transport.ts", 80],
+  ["scripts/mutation-score.ts", 90],
+  ["scripts/tla-comments.ts", 90],
 ]);
 
-const DETECTED = new Set(["Killed", "Timeout"]);
-const MISSED = new Set(["Survived", "NoCoverage"]);
-
-const statusesOf = (file: unknown): string[] | undefined => {
-  const mutants =
-    typeof file === "object" && file !== null && "mutants" in file ? file.mutants : undefined;
-  if (!Array.isArray(mutants)) {
-    return undefined;
-  }
-  const statuses = mutants.map((mutant: unknown) =>
-    typeof mutant === "object" && mutant !== null && "status" in mutant ? mutant.status : undefined,
-  );
-  return statuses.every((status) => typeof status === "string") ? statuses : undefined;
-};
-
 const report: unknown = JSON.parse(readFileSync(REPORT, "utf8"));
-const files =
-  typeof report === "object" && report !== null && "files" in report ? report.files : undefined;
-if (typeof files !== "object" || files === null) {
+const files = at(report, "files");
+if (!isObject(files)) {
   throw new Error(`${REPORT} has no files`);
 }
 
 const problems = Object.entries(files).flatMap(([path, file]: [string, unknown]) => {
   const minimum = minimumScore.get(path);
-  const statuses = statusesOf(file);
+  const mutants = at(file, "mutants");
+  const result = Array.isArray(mutants) ? scoreOf(mutants) : undefined;
   if (minimum === undefined) {
     return [`${path}: no mutation threshold; add one to scripts/check-mutation.ts`];
   }
-  if (statuses === undefined) {
-    return [`${path}: the report lists no mutant statuses`];
+  if (result === undefined) {
+    return [`${path}: the report has a mutant with no known status`];
   }
-  const detected = statuses.filter((status) => DETECTED.has(status)).length;
-  const counted = detected + statuses.filter((status) => MISSED.has(status)).length;
-  const score = counted === 0 ? 100 : (100 * detected) / counted;
-  const timedOut = statuses.filter((status) => status === "Timeout").length;
-  process.stdout.write(
-    `${path}: ${score.toFixed(2)}% (minimum ${String(minimum)}%), ${String(timedOut)} timed out\n`,
-  );
+  const { score, alsoMissed } = result;
+  process.stdout.write(`${path}: ${score.toFixed(2)}% (minimum ${String(minimum)}%)\n`);
   return score < minimum
-    ? [`${path}: mutation score ${score.toFixed(2)}% is below ${String(minimum)}%`]
+    ? [
+        `${path}: mutation score ${score.toFixed(2)}% is below ${String(minimum)}%`,
+        ...alsoMissed.map((mutant) => `${path}:${mutant}, missed`),
+      ]
     : [];
 });
 
