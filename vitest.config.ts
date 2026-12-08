@@ -17,7 +17,12 @@ export default defineConfig({
     hookTimeout: timeLimit,
     coverage: {
       provider: "v8",
-      include: ["src/**/*.ts", "scripts/mutation-score.ts", "scripts/comment-counters.ts"],
+      include: [
+        "src/**/*.ts",
+        "scripts/mutation-score.ts",
+        "scripts/comment-counters.ts",
+        "scripts/tlc-verdict.ts",
+      ],
       thresholds: { perFile: true, ...fullCoverage },
     },
   },

@@ -13,6 +13,7 @@ const minimumScore = new Map([
   ["src/transport.ts", 90],
   ["scripts/mutation-score.ts", 90],
   ["scripts/comment-counters.ts", 90],
+  ["scripts/tlc-verdict.ts", 90],
 ]);
 
 const report: unknown = JSON.parse(readFileSync(REPORT, "utf8"));
