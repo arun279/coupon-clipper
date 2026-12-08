@@ -14,34 +14,38 @@ import { delimiter, join, resolve } from "node:path";
 import { at, isObject } from "../src/shape.ts";
 import {
   actionHitsOf,
+  type ConfigSummary,
   controlConfig,
-  invariantsOf,
+  livenessNamesOf,
   meets,
   missingTargets,
+  parseJavaMajor,
   propertiesOf,
+  subsumes,
+  summarizeConfig,
   unfiredFromCoverage,
   verdictOf,
 } from "./tlc-verdict.ts";
 
 const TOOLS_MANIFEST = ".github/actions/setup/tools.json";
 const TLA_MODULES = ["Types.tla", "Clipper.tla", "Mutants.tla"];
-const LIVENESS_PROPERTIES = new Set([
-  "EveryRunEnds",
-  "TabsGetClosed",
-  "EventuallyClipped",
-  "PopupAlwaysSettles",
-  "HealthyWorkerAnswers",
-  "GoesQuiet",
-]);
+const STRUCTURAL_INVARIANTS = new Set(["TypeOK", "OpenHasFreeTab"]);
+const MIN_JAVA_MAJOR = 21;
 
-const javaWorks = (command: string): boolean =>
-  spawnSync(command, ["-version"], { encoding: "utf8" }).status === 0;
+const javaAtLeast21 = (command: string): boolean => {
+  const probe = spawnSync(command, ["-version"], { encoding: "utf8" });
+  if (probe.status !== 0) {
+    return false;
+  }
+  const major = parseJavaMajor(`${probe.stdout}${probe.stderr}`);
+  return major !== undefined && major >= MIN_JAVA_MAJOR;
+};
 
 const resolveDarwinJava = (): string | undefined => {
   const probe = spawnSync("/usr/libexec/java_home", ["-v", "21"], { encoding: "utf8" });
   const darwinHome = probe.status === 0 ? probe.stdout.trim() : "";
   const darwinJava = darwinHome === "" ? "" : join(darwinHome, "bin", "java");
-  if (darwinJava !== "" && existsSync(darwinJava)) {
+  if (darwinJava !== "" && existsSync(darwinJava) && javaAtLeast21(darwinJava)) {
     return darwinJava;
   }
   return [
@@ -49,22 +53,22 @@ const resolveDarwinJava = (): string | undefined => {
     "/usr/local/opt/openjdk@21/bin/java",
     "/opt/homebrew/opt/openjdk/bin/java",
     "/usr/local/opt/openjdk/bin/java",
-  ].find((candidate) => existsSync(candidate));
+  ].find((candidate) => existsSync(candidate) && javaAtLeast21(candidate));
 };
 
 const resolveJava = (): string => {
   const fromHome = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, "bin", "java") : "";
-  if (fromHome !== "" && existsSync(fromHome)) {
+  if (fromHome !== "" && existsSync(fromHome) && javaAtLeast21(fromHome)) {
     return fromHome;
   }
-  if (javaWorks("java")) {
+  if (javaAtLeast21("java")) {
     return "java";
   }
   const darwin = process.platform === "darwin" ? resolveDarwinJava() : undefined;
   if (darwin !== undefined) {
     return darwin;
   }
-  throw new Error("Java 21+ is required; set JAVA_HOME or put java on PATH");
+  throw new Error("Java 21+ is required; set JAVA_HOME or put java 21+ on PATH");
 };
 
 const resolveJar = (): string => {
@@ -89,6 +93,7 @@ const resolveJar = (): string => {
 
 const java = resolveJava();
 const jar = resolveJar();
+const livenessProperties = livenessNamesOf(readFileSync("model/Clipper.tla", "utf8"));
 
 const runSany = (): boolean => {
   const { status, stdout, stderr } = spawnSync(
@@ -134,42 +139,86 @@ const diffConfigFiles = (
     .map((name) => `model/expectations.json lists ${name} without model/${name}.cfg`),
 ];
 
-const declaredDesignProperties = (cfgNames: ReadonlySet<string>): Set<string> => {
-  const declared = new Set<string>();
+const readSummaries = (cfgNames: ReadonlySet<string>): Map<string, ConfigSummary> => {
+  const map = new Map<string, ConfigSummary>();
   for (const name of cfgNames) {
-    if (!name.startsWith("Design")) {
+    map.set(name, summarizeConfig(readFileSync(join("model", `${name}.cfg`), "utf8")));
+  }
+  return map;
+};
+
+const singleDesignProblems = (name: string, expected: string, summary: ConfigSummary): string[] => [
+  ...(expected === "pass" ? [] : [`${name} must expect "pass", got "${expected}"`]),
+  ...[...STRUCTURAL_INVARIANTS]
+    .filter((required) => !summary.checks.has(required))
+    .map((required) => `${name} is missing structural invariant ${required}`),
+];
+
+const designManifestProblems = (
+  entries: Record<string, string>,
+  summaries: ReadonlyMap<string, ConfigSummary>,
+): { problems: string[]; declared: Set<string>; designs: ConfigSummary[] } => {
+  const problems: string[] = [];
+  const declared = new Set<string>();
+  const designs: ConfigSummary[] = [];
+  for (const [name, expected] of Object.entries(entries)) {
+    const summary = name.startsWith("Design") ? summaries.get(name) : undefined;
+    if (summary === undefined) {
       continue;
     }
-    const cfgText = readFileSync(join("model", `${name}.cfg`), "utf8");
-    for (const inv of invariantsOf(cfgText)) {
-      if (inv !== "TypeOK") {
-        declared.add(inv);
+    designs.push(summary);
+    problems.push(...singleDesignProblems(name, expected, summary));
+    for (const check of summary.checks) {
+      if (!STRUCTURAL_INVARIANTS.has(check)) {
+        declared.add(check);
       }
     }
-    for (const prop of propertiesOf(cfgText)) {
-      declared.add(prop);
-    }
   }
-  return declared;
+  return { problems, declared, designs };
+};
+
+const singleMutantProblems = (
+  name: string,
+  expected: string,
+  summary: ConfigSummary,
+  declared: ReadonlySet<string>,
+  designs: readonly ConfigSummary[],
+): string[] => {
+  const problems: string[] = [];
+  if (expected === "pass") {
+    problems.push(`${name} must not expect "pass"`);
+  }
+  const nonStructural = [...summary.checks].filter((check) => !STRUCTURAL_INVARIANTS.has(check));
+  if (nonStructural.length !== 1 || nonStructural[0] !== expected) {
+    problems.push(
+      `${name} must declare only its expected target ${expected} besides TypeOK, found [${nonStructural.join(", ")}]`,
+    );
+  }
+  if (!declared.has(expected)) {
+    problems.push(`${name} targets ${expected}, which no Design config declares`);
+  }
+  if (!designs.some((design) => subsumes(design, summary, expected))) {
+    problems.push(`${name} is not subsumed by any Design config declaring ${expected}`);
+  }
+  return problems;
 };
 
 const mutantManifestProblems = (
   entries: Record<string, string>,
-  cfgNames: ReadonlySet<string>,
+  summaries: ReadonlyMap<string, ConfigSummary>,
   declared: ReadonlySet<string>,
+  designs: readonly ConfigSummary[],
 ): string[] => {
   const targeted = new Set<string>();
   const problems: string[] = [];
   for (const [name, expected] of Object.entries(entries)) {
-    if (!name.startsWith("Mutant_") || !cfgNames.has(name)) {
+    if (!name.startsWith("Mutant_")) {
       continue;
     }
     targeted.add(expected);
-    const liveness = propertiesOf(readFileSync(join("model", `${name}.cfg`), "utf8")).filter(
-      (prop) => LIVENESS_PROPERTIES.has(prop),
-    );
-    if (liveness.length > 1) {
-      problems.push(`${name} declares multiple liveness properties: ${liveness.join(", ")}`);
+    const summary = summaries.get(name);
+    if (summary !== undefined) {
+      problems.push(...singleMutantProblems(name, expected, summary, declared, designs));
     }
   }
   const uncovered = missingTargets(declared, targeted);
@@ -185,17 +234,23 @@ const validateManifest = (entries: Record<string, string>): boolean => {
       .filter((name) => name.endsWith(".cfg"))
       .map((name) => name.slice(0, -4)),
   );
-  const declared = declaredDesignProperties(cfgNames);
+  const summaries = readSummaries(cfgNames);
+  const {
+    problems: designProblems,
+    declared,
+    designs,
+  } = designManifestProblems(entries, summaries);
   const problems = [
     ...diffConfigFiles(cfgNames, new Set(Object.keys(entries))),
-    ...mutantManifestProblems(entries, cfgNames, declared),
+    ...designProblems,
+    ...mutantManifestProblems(entries, summaries, declared, designs),
   ];
   if (problems.length > 0) {
     process.stderr.write(problems.map((line) => `FAIL manifest: ${line}\n`).join(""));
     return false;
   }
   process.stdout.write(
-    `ok   manifest: ${String(cfgNames.size)} configs, ${String(declared.size)} properties targeted\n`,
+    `ok   manifest: ${String(cfgNames.size)} configs, ${String(declared.size)} properties targeted and subsumed\n`,
   );
   return true;
 };
@@ -287,30 +342,28 @@ const runControls = (entries: Record<string, string>, selected: readonly string[
     .every(Boolean);
 };
 
-const runSuite = (entries: Record<string, string>, selected: readonly string[]): boolean => {
-  const chosen = Object.entries(entries).filter(
-    ([config]) => selected.length === 0 || selected.includes(config),
-  );
-  const configsOk = chosen
-    .map(([config, expected]) => {
-      const cfgText = readFileSync(join("model", `${config}.cfg`), "utf8");
-      const isMutant = config.startsWith("Mutant_");
-      const hasLiveness = propertiesOf(cfgText).some((prop) => LIVENESS_PROPERTIES.has(prop));
-      return runTlc({
-        label: config,
-        moduleFile: isMutant ? "Mutants.tla" : "Clipper.tla",
-        cfgName: config,
-        cfgText,
-        expected,
-        finalLivenessOnly: !isMutant,
-        measureCoverage: !isMutant && !hasLiveness,
-      });
-    })
-    .every(Boolean);
+const POPUP_LIVENESS = new Set(["DesignPopupLiveness", "DesignHealthyWorker"]);
+const GROUPS = new Set(["liveness-core", "liveness-popup", "safety", "mutants-controls"]);
 
-  if (selected.length > 0) {
-    return configsOk;
-  }
+const isLivenessConfig = (cfgText: string): boolean =>
+  propertiesOf(cfgText).some((prop) => livenessProperties.has(prop));
+
+const runConfigEntry = (config: string, expected: string): boolean => {
+  const cfgText = readFileSync(join("model", `${config}.cfg`), "utf8");
+  const isMutant = config.startsWith("Mutant_");
+  const hasLiveness = isLivenessConfig(cfgText);
+  return runTlc({
+    label: config,
+    moduleFile: isMutant ? "Mutants.tla" : "Clipper.tla",
+    cfgName: config,
+    cfgText,
+    expected,
+    finalLivenessOnly: !isMutant,
+    measureCoverage: !isMutant && !hasLiveness,
+  });
+};
+
+const checkActionCoverage = (): boolean => {
   const missing = unfiredFromCoverage(totalHits);
   if (totalHits.size === 0 || missing.length > 0) {
     process.stderr.write(
@@ -321,16 +374,71 @@ const runSuite = (entries: Record<string, string>, selected: readonly string[]):
     return false;
   }
   process.stdout.write(`ok   action coverage: all ${String(totalHits.size)} actions fired\n`);
+  return true;
+};
+
+const matchesGroup = (group: string, config: string): boolean => {
+  const isMutant = config.startsWith("Mutant_");
+  if (group === "mutants-controls") {
+    return isMutant;
+  }
+  if (isMutant) {
+    return false;
+  }
+  const hasLiveness = isLivenessConfig(readFileSync(join("model", `${config}.cfg`), "utf8"));
+  if (group === "safety") {
+    return !hasLiveness;
+  }
+  return hasLiveness && (group === "liveness-popup") === POPUP_LIVENESS.has(config);
+};
+
+const runSuite = (
+  entries: Record<string, string>,
+  selected: readonly string[],
+  group: string | undefined,
+): boolean => {
+  const chosen = Object.entries(entries).filter(([config]) => {
+    if (group !== undefined) {
+      return matchesGroup(group, config);
+    }
+    return selected.length === 0 || selected.includes(config);
+  });
+  const configsOk = chosen
+    .map(([config, expected]) => runConfigEntry(config, expected))
+    .every(Boolean);
+  if (group === "mutants-controls") {
+    return configsOk && runControls(entries, []);
+  }
+  if (group === "safety" || (group === undefined && selected.length === 0)) {
+    return checkActionCoverage() && configsOk;
+  }
   return configsOk;
 };
 
-const cliArgs = process.argv.slice(2);
-const controlsOnly = cliArgs.includes("--controls");
-const selectedConfigs = cliArgs.filter((arg) => arg !== "--controls");
+const parseCli = (
+  args: readonly string[],
+): { controlsOnly: boolean; group: string | undefined; selected: string[] } => {
+  const groupFlag = args.indexOf("--group");
+  const cliGroup = groupFlag === -1 ? undefined : (args[groupFlag + 1] ?? "");
+  const group = cliGroup ?? (process.env.MODEL_GROUP || undefined);
+  const selected = args.filter(
+    (arg, index) => arg !== "--controls" && index !== groupFlag && index !== groupFlag + 1,
+  );
+  return { controlsOnly: args.includes("--controls"), group, selected };
+};
+
+const {
+  controlsOnly,
+  group: selectedGroup,
+  selected: selectedConfigs,
+} = parseCli(process.argv.slice(2));
 
 const expectations = readExpectations();
 const unknownConfigs = selectedConfigs.filter((name) => !(name in expectations));
-if (unknownConfigs.length > 0) {
+if (selectedGroup !== undefined && !GROUPS.has(selectedGroup)) {
+  process.stderr.write(`FAIL unknown group: ${selectedGroup}\n`);
+  process.exitCode = 1;
+} else if (unknownConfigs.length > 0) {
   process.stderr.write(`FAIL unknown config(s): ${unknownConfigs.join(", ")}\n`);
   process.exitCode = 1;
 } else if (!validateManifest(expectations) || !runSany()) {
@@ -338,6 +446,6 @@ if (unknownConfigs.length > 0) {
 } else {
   const ok = controlsOnly
     ? runControls(expectations, selectedConfigs)
-    : runSuite(expectations, selectedConfigs);
+    : runSuite(expectations, selectedConfigs, selectedGroup);
   process.exitCode = ok ? 0 : 1;
 }

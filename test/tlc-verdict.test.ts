@@ -4,29 +4,157 @@ import {
   actionHitsOf,
   controlConfig,
   invariantsOf,
+  livenessNamesOf,
   meets,
   missingTargets,
+  parseJavaMajor,
   propertiesOf,
+  specOf,
+  subsumes,
+  summarizeConfig,
   unfiredFromCoverage,
   verdictOf,
 } from "../scripts/tlc-verdict.ts";
 
-describe("invariantsOf and propertiesOf", () => {
-  it("extracts INVARIANT(S) and PROPERTY/PROPERTIES sections up to the next TLC keyword", () => {
-    const cfg =
-      "SPECIFICATION Spec\nINVARIANTS\nTypeOK\nOneRunTab\nPROPERTIES\nEveryRunEnds\nTabsGetClosed\n";
-    expect(invariantsOf(cfg)).toEqual(["TypeOK", "OneRunTab"]);
+describe("invariantsOf, propertiesOf, and specOf", () => {
+  it("extracts all INVARIANT(S) and PROPERTY/PROPERTIES sections, including repeated blocks and uppercase names", () => {
+    const cfg = [
+      "  leadingToken",
+      "SPECIFICATION   Spec",
+      "INVARIANT  TypeOK",
+      "INVARIANTS",
+      "  SAFE",
+      "PROPERTIES",
+      "  EveryRunEnds",
+      "INVARIANTS",
+      "  OneRunTab",
+      "PROPERTY",
+      "  TabsGetClosed",
+    ].join("\n");
+    expect(specOf(cfg)).toBe("Spec");
+    expect(specOf("CONSTANTS\nCoupons = 1\n")).toBe("");
+    expect(invariantsOf(cfg)).toEqual(["TypeOK", "SAFE", "OneRunTab"]);
     expect(propertiesOf(cfg)).toEqual(["EveryRunEnds", "TabsGetClosed"]);
-    expect(invariantsOf("SPECIFICATION Spec\nINVARIANT\nTypeOK\nCONSTANTS\nCoupons = 1\n")).toEqual(
-      ["TypeOK"],
-    );
     expect(propertiesOf("SPECIFICATION Spec\nINVARIANTS\nTypeOK\n")).toEqual([]);
-    expect(propertiesOf("SPECIFICATION Spec\nPROPERTY\nEveryRunEnds\n")).toEqual(["EveryRunEnds"]);
-    expect(
-      propertiesOf(
-        "SPECIFICATION Spec\nPROPERTIES\nEveryRunEnds\nTabsGetClosed\nINVARIANTS\nTypeOK\n",
+  });
+
+  it("ends a section at every TLC keyword", () => {
+    const keywords = [
+      "SPECIFICATION",
+      "CONSTANT",
+      "CONSTANTS",
+      "INIT",
+      "NEXT",
+      "SYMMETRY",
+      "VIEW",
+      "CONSTRAINT",
+      "ACTION_CONSTRAINT",
+      "CHECK_DEADLOCK",
+    ];
+    for (const kw of keywords) {
+      const cfg = `INVARIANTS\nTypeOK\n${kw}\nAfterKeyword\n`;
+      expect(invariantsOf(cfg)).toEqual(["TypeOK"]);
+    }
+  });
+});
+
+describe("summarizeConfig and subsumes", () => {
+  const makeCfg = (overrides: Partial<Record<string, number>> = {}, disabled: string[] = []) =>
+    [
+      "SPECIFICATION Spec",
+      "CONSTANTS",
+      `    Coupons = ${String(overrides.Coupons ?? 2)}`,
+      `    MaxInFlight = ${String(overrides.MaxInFlight ?? 2)}`,
+      `    RefuseLimit = ${String(overrides.RefuseLimit ?? 2)}`,
+      `    MaxKills = ${String(overrides.MaxKills ?? 1)}`,
+      `    MaxFaults = ${String(overrides.MaxFaults ?? 2)}`,
+      `    MaxPresses = ${String(overrides.MaxPresses ?? 2)}`,
+      `    TabSlots = ${String(overrides.TabSlots ?? 4)}`,
+      `    DisabledScenarios = {${disabled.map((s) => `"${s}"`).join(", ")}}`,
+      "INVARIANTS",
+      "    TypeOK",
+      "    RefusalIsShown",
+    ].join("\n");
+
+  it("checks every upper bound, RefuseLimit, scenario containment, and HealthySpec", () => {
+    const design = summarizeConfig(makeCfg({}, ["UserTabs"]));
+    const mutant = summarizeConfig(
+      makeCfg(
+        {
+          Coupons: 1,
+          MaxInFlight: 1,
+          RefuseLimit: 2,
+          MaxKills: 1,
+          MaxFaults: 1,
+          MaxPresses: 1,
+          TabSlots: 3,
+        },
+        ["UserTabs", "Popup"],
       ),
-    ).toEqual(["EveryRunEnds", "TabsGetClosed"]);
+    );
+    expect(subsumes(design, mutant, "RefusalIsShown")).toBe(true);
+    expect(subsumes(design, mutant, "OneRunTab")).toBe(false);
+
+    for (const bound of [
+      "Coupons",
+      "MaxInFlight",
+      "MaxKills",
+      "MaxFaults",
+      "MaxPresses",
+      "TabSlots",
+    ]) {
+      const weaker = summarizeConfig(makeCfg({ [bound]: 0 }, ["UserTabs"]));
+      expect(subsumes(weaker, mutant, "RefusalIsShown")).toBe(false);
+    }
+
+    const higherRefuse = summarizeConfig(makeCfg({ RefuseLimit: 3 }, ["UserTabs"]));
+    expect(subsumes(higherRefuse, mutant, "RefusalIsShown")).toBe(false);
+
+    const extraDisabled = summarizeConfig(makeCfg({}, ["UserTabs", "Kroger"]));
+    expect(subsumes(extraDisabled, mutant, "RefusalIsShown")).toBe(false);
+
+    const emptyDisabled = summarizeConfig(makeCfg({ Coupons: 12 }, []));
+    expect(emptyDisabled.numbers.Coupons).toBe(12);
+    expect(emptyDisabled.disabled.size).toBe(0);
+
+    const nonHealthy = summarizeConfig(`${makeCfg()}\nPROPERTIES\n    HealthyWorkerAnswers\n`);
+    const healthy = summarizeConfig(
+      `${makeCfg().replace("SPECIFICATION Spec", "SPECIFICATION HealthySpec")}\nPROPERTIES\n    HealthyWorkerAnswers\n`,
+    );
+    expect(subsumes(nonHealthy, nonHealthy, "HealthyWorkerAnswers")).toBe(false);
+    expect(subsumes(healthy, nonHealthy, "HealthyWorkerAnswers")).toBe(true);
+
+    const minimal = summarizeConfig(
+      'SPECIFICATION Spec\nCONSTANTS\nDisabledScenarios = {"UserTabs"}\nINVARIANTS\nRefusalIsShown\n',
+    );
+    expect(subsumes(minimal, mutant, "RefusalIsShown")).toBe(false);
+    expect(subsumes(design, minimal, "RefusalIsShown")).toBe(true);
+
+    const bare = summarizeConfig("SPECIFICATION Spec\nINVARIANTS\nRefusalIsShown\n");
+    expect(bare.disabled.size).toBe(0);
+    expect(subsumes(bare, bare, "RefusalIsShown")).toBe(false);
+  });
+});
+
+describe("livenessNamesOf and parseJavaMajor", () => {
+  it("detects ~> and <> liveness operators while ignoring <<>> empty sequences and headers", () => {
+    const source = [
+      "---- MODULE Clipper ----",
+      "EXTENDS Types",
+      "Init == clipReplies = <<>>",
+      "Helper(t, u)  == t ~> u",
+      "NoAutomaticRun == [][x => y]_vars",
+      "EveryRunEnds == a ~> b",
+      "EventuallyClipped == <>[](done)",
+    ].join("\n\n");
+    expect([...livenessNamesOf(source)].sort()).toEqual(["EventuallyClipped", "EveryRunEnds"]);
+  });
+
+  it("parses Java major version from standard version output", () => {
+    expect(parseJavaMajor('openjdk version "21.0.12" 2026-07-21')).toBe(21);
+    expect(parseJavaMajor('openjdk version "25" 2025-09-16')).toBe(25);
+    expect(parseJavaMajor('java version "1.8.0_401"')).toBe(1);
+    expect(parseJavaMajor("Unable to locate a Java Runtime.")).toBeUndefined();
   });
 });
 
@@ -96,12 +224,12 @@ describe("missingTargets and controlConfig", () => {
   });
 
   it("rewrites mutant SPECIFICATION lines to Spec or HealthySpec for control runs", () => {
-    const cfg = "SPECIFICATION Spec_DropMessage\nCONSTANTS\n    Coupons = 1\n";
+    const cfg = "CONSTANTS\n    Coupons = 1\nSPECIFICATION   Spec_DropMessage\n";
     expect(controlConfig(cfg, "HealthyWorkerAnswers")).toBe(
-      "SPECIFICATION HealthySpec\nCONSTANTS\n    Coupons = 1\n",
+      "CONSTANTS\n    Coupons = 1\nSPECIFICATION HealthySpec\n",
     );
     expect(controlConfig(cfg, "EveryRunEnds")).toBe(
-      "SPECIFICATION Spec\nCONSTANTS\n    Coupons = 1\n",
+      "CONSTANTS\n    Coupons = 1\nSPECIFICATION Spec\n",
     );
   });
 });

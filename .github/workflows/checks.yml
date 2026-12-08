@@ -60,11 +60,15 @@ jobs:
       - run: pnpm signatures
       - run: pnpm sast
 
-  model:
+  model-shard:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 12
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [liveness-core, liveness-popup, safety, mutants-controls]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -76,5 +80,15 @@ jobs:
       - uses: $/.github/actions/setup
         with:
           tools: tla2tools
-      - run: pnpm model
-      - run: pnpm model:controls
+      - env:
+          MODEL_GROUP: ${{ matrix.group }}
+        run: pnpm model
+
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    needs: [model-shard]
+    permissions:
+      contents: read
+    steps:
+      - run: "true"

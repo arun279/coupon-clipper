@@ -11,7 +11,7 @@ Init ==
     /\ refusedCount = 0
     /\ tabIdsReset = FALSE
     /\ retryLocked = FALSE
-    /\ stepAlarmed = FALSE
+    /\ stepAlarms = 0
     /\ tabs = [t \in Tabs |-> EmptyTab]
     /\ inFlightTab = 0
     /\ inFlightSent = 0
@@ -39,7 +39,7 @@ DriverLive == driver.phase # "none"
 DriverHealthy == driver.phase \in DriverPhases
 DriverIn(phase) == WorkerUp /\ driver.phase = phase
 HasAnySweep == sweepMarks # {} \/ resweepMarks # {}
-WorkerIdle == WorkerReady /\ worker.alarmPhase = "none" /\ ~DriverLive /\ ~alarmTick
+WorkerIdle == WorkerReady /\ worker.alarmPhase = "none" /\ ~worker.pendingSettle /\ ~DriverLive /\ ~alarmTick
 
 SpendFault == faults < MaxFaults /\ faults' = faults + 1
 
@@ -95,12 +95,15 @@ ClearInFlightOn(tabSet) ==
     THEN inFlightTab' = 0 /\ inFlightSent' = 0 /\ clipReplies' = <<>>
     ELSE UNCHANGED <<inFlightTab, inFlightSent, clipReplies>>
 
+ClearRunAudit(a) == [a EXCEPT !.stopDelivered = FALSE, !.haltSeen = FALSE, !.refusedSeq = 0]
+
 WorkerMemoryLost ==
     /\ worker' = IdleWorker
     /\ driver' = IdleDriver
     /\ inbox' = EmptyInbox
     /\ alarmTick' = FALSE
-    /\ stepAlarmed' = FALSE
+    /\ stepAlarms' = 0
+    /\ audit' = ClearRunAudit(audit)
 
 ResetQuiet == [worker EXCEPT !.quietTicks = 0]
 
@@ -111,16 +114,18 @@ WriteOffDeadRun(rescued) ==
     /\ retryLocked' = (outcome = "blocked")
     /\ sweepMarks' = sweepMarks \cup {"sweep"}
     /\ tabs' = RemarkTabs(tabs, "current", "sweep")
-    /\ audit' = [audit EXCEPT !.hidRefusal = @ \/ HidesRefusal(outcome),
-                              !.sawRefusal = FALSE,
-                              !.rescuedHealthy = @ \/ rescued]
+    /\ audit' = [ClearRunAudit(audit) EXCEPT !.hidRefusal = @ \/ HidesRefusal(outcome),
+                                             !.sawRefusal = FALSE,
+                                             !.stopPersisted = FALSE,
+                                             !.blockedCooldown = @ \/ audit.sawRefusal,
+                                             !.rescuedHealthy = @ \/ rescued]
 
 -----------------------------------------------------------------------------
 
 WakeWorker ==
     /\ ~worker.up /\ browser = "open" /\ extension = "on"
     /\ alarmTick \/ inbox.hello \/ inbox.clip > 0 \/ inbox.stop \/ installWake
-    /\ worker' = [IdleWorker EXCEPT !.up = TRUE, !.reconcilePhase = "get", !.skipAlarmSweep = alarmTick]
+    /\ worker' = [IdleWorker EXCEPT !.up = TRUE, !.reconcilePhase = "get"]
     /\ alarmArmed' = IF installWake THEN TRUE ELSE alarmArmed
     /\ installWake' = FALSE
     /\ UNCHANGED <<worldVars, tabVars, storedRun, lastOutcome, sweepMarks, resweepMarks,
@@ -128,23 +133,24 @@ WakeWorker ==
 
 ReconcileGet ==
     /\ WorkerUp /\ worker.reconcilePhase = "get"
-    /\ LET pending == storedRun.active \/ HasAnySweep
-       IN /\ worker' = [worker EXCEPT !.reconcilePhase = "arm",
-                                      !.skipAlarmSweep = worker.skipAlarmSweep /\ storedRun.active]
-          /\ alarmArmed' = pending
+    /\ worker' = [worker EXCEPT !.reconcilePhase = "arm"]
+    /\ alarmArmed' = (storedRun.active \/ HasAnySweep)
     /\ UNCHANGED <<worldVars, tabVars, storedRun, lastOutcome, sweepMarks, resweepMarks,
                    driver, eventVars, metaVars>>
 
 ReconcileArm ==
     /\ WorkerUp /\ worker.reconcilePhase = "arm"
     /\ IF storedRun.active
-       THEN /\ WriteOffDeadRun(FALSE)
-            /\ popup' = IF popup = "running" THEN "open" ELSE popup
-            /\ worker' = [worker EXCEPT !.reconcilePhase = "query"]
-            /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
-                           tabIdsReset, stepAlarmed, inFlightTab, inFlightSent, clipReplies,
-                           resweepMarks, alarmArmed, driver, inbox, alarmTick, installWake, otherPresses,
-                           kills, faults, stopPressed>>
+       THEN \/ /\ WriteOffDeadRun(FALSE)
+               /\ popup' = IF popup = "running" THEN "open" ELSE popup
+               /\ worker' = [worker EXCEPT !.reconcilePhase = "query"]
+               /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
+                              tabIdsReset, stepAlarms, inFlightTab, inFlightSent, clipReplies,
+                              resweepMarks, alarmArmed, driver, inbox, alarmTick, installWake, otherPresses,
+                              kills, faults, stopPressed>>
+            \/ /\ "StorageFail" \notin DisabledScenarios /\ SpendFault
+               /\ worker' = [worker EXCEPT !.reconcilePhase = "get"]
+               /\ UNCHANGED <<worldVars, tabVars, storageVars, driver, eventVars, kills, stopPressed, audit>>
        ELSE IF HasAnySweep
        THEN /\ worker' = [worker EXCEPT !.reconcilePhase = "query"]
             /\ UNCHANGED <<worldVars, tabVars, storageVars, driver, eventVars, metaVars>>
@@ -169,58 +175,62 @@ ReconcileRemove ==
     /\ UNCHANGED <<worldVars, storageVars, driver, eventVars, kills, stopPressed>>
 
 IdleStop ==
-    /\ (WorkerIdle \/ (WorkerReady /\ worker.alarmPhase = "retrySettle" /\ ~DriverLive /\ ~alarmTick))
+    /\ WorkerReady /\ worker.alarmPhase = "none" /\ ~DriverLive /\ ~alarmTick
     /\ ~inbox.hello /\ inbox.clip = 0 /\ ~inbox.stop
     /\ WorkerMemoryLost
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
-                   tabIdsReset, retryLocked, tabVars, storageVars, popup, installWake, otherPresses, metaVars>>
+                   tabIdsReset, retryLocked, tabVars, storageVars, popup, installWake, otherPresses,
+                   kills, faults, stopPressed>>
 
 -----------------------------------------------------------------------------
 
 OnAlarm ==
-    /\ WorkerReady /\ alarmTick /\ worker.alarmPhase \in {"none", "retrySettle"}
+    /\ WorkerReady /\ alarmTick /\ worker.alarmPhase = "none"
     /\ alarmTick' = FALSE
-    /\ IF worker.alarmPhase = "retrySettle"
-       THEN /\ WriteOffDeadRun(FALSE)
-            /\ popup' = IF popup = "running" THEN "open" ELSE popup
-            /\ worker' = [worker EXCEPT !.alarmPhase = "rescueQuery", !.quietTicks = 0]
-            /\ UNCHANGED <<stepAlarmed, alarmArmed, driver>>
-       ELSE IF DriverLive /\ worker.quietTicks = 1
+    /\ IF worker.pendingSettle
+       THEN \/ /\ WriteOffDeadRun(FALSE)
+               /\ popup' = IF popup = "running" THEN "open" ELSE popup
+               /\ worker' = [worker EXCEPT !.pendingSettle = FALSE, !.alarmPhase = "rescueQuery", !.quietTicks = 0]
+               /\ UNCHANGED <<stepAlarms, alarmArmed, driver, faults>>
+            \/ /\ "StorageFail" \notin DisabledScenarios /\ SpendFault
+               /\ UNCHANGED <<retryLocked, stepAlarms, tabs, storedRun, lastOutcome, sweepMarks,
+                              alarmArmed, worker, driver, popup, audit>>
+       ELSE IF DriverLive /\ worker.quietTicks = 2
        THEN /\ driver' = IdleDriver
-            /\ stepAlarmed' = FALSE
-            /\ popup' = IF popup \in {"clip", "running"} THEN "open" ELSE popup
+            /\ stepAlarms' = 0
             /\ IF storedRun.active
-               THEN /\ WriteOffDeadRun(DriverHealthy)
-                    /\ worker' = [worker EXCEPT !.alarmPhase = "rescueQuery", !.quietTicks = 0]
-                    /\ UNCHANGED alarmArmed
-               ELSE /\ worker' = [worker EXCEPT !.alarmPhase = IF HasAnySweep THEN "none" ELSE "clear",
+               THEN \/ /\ WriteOffDeadRun(DriverHealthy)
+                       /\ popup' = IF popup \in {"clip", "running"} THEN "open" ELSE popup
+                       /\ worker' = [worker EXCEPT !.alarmPhase = "rescueQuery", !.quietTicks = 0]
+                       /\ UNCHANGED <<alarmArmed, faults>>
+                    \/ /\ "StorageFail" \notin DisabledScenarios /\ SpendFault
+                       /\ popup' = IF popup = "clip" THEN "open" ELSE popup
+                       /\ worker' = [worker EXCEPT !.pendingSettle = TRUE, !.quietTicks = 0]
+                       /\ audit' = [ClearRunAudit(audit) EXCEPT !.rescuedHealthy = @ \/ DriverHealthy]
+                       /\ UNCHANGED <<retryLocked, tabs, storedRun, lastOutcome, sweepMarks, alarmArmed>>
+               ELSE /\ popup' = IF popup \in {"clip", "running"} THEN "open" ELSE popup
+                    /\ worker' = [worker EXCEPT !.alarmPhase = IF HasAnySweep THEN "none" ELSE "clear",
                                                 !.quietTicks = 0]
                     /\ alarmArmed' = HasAnySweep
-                    /\ audit' = [audit EXCEPT !.rescuedHealthy = @ \/ DriverHealthy]
-                    /\ UNCHANGED <<retryLocked, tabs, storedRun, lastOutcome, sweepMarks>>
+                    /\ audit' = [ClearRunAudit(audit) EXCEPT !.rescuedHealthy = @ \/ DriverHealthy]
+                    /\ UNCHANGED <<retryLocked, tabs, storedRun, lastOutcome, sweepMarks, faults>>
        ELSE IF DriverLive
-       THEN /\ worker' = [worker EXCEPT !.quietTicks = 1,
-                                        !.skipAlarmSweep = FALSE,
-                                        !.alarmPhase = IF ~worker.skipAlarmSweep /\ HasAnySweep
-                                                       THEN "sweepQuery" ELSE "none"]
-            /\ stepAlarmed' = IF DriverHealthy THEN TRUE ELSE stepAlarmed
+       THEN /\ worker' = [worker EXCEPT !.quietTicks = @ + 1,
+                                        !.alarmPhase = IF HasAnySweep THEN "sweepQuery" ELSE "none"]
+            /\ stepAlarms' = IF DriverHealthy /\ stepAlarms = 0 THEN 1 ELSE stepAlarms
             /\ UNCHANGED <<retryLocked, tabs, storedRun, lastOutcome, sweepMarks,
-                           alarmArmed, driver, popup, audit>>
-       ELSE IF worker.skipAlarmSweep
-       THEN /\ worker' = [worker EXCEPT !.skipAlarmSweep = FALSE]
-            /\ UNCHANGED <<retryLocked, stepAlarmed, tabs, storedRun, lastOutcome, sweepMarks,
-                           alarmArmed, driver, popup, audit>>
+                           alarmArmed, driver, popup, faults, audit>>
        ELSE IF HasAnySweep
        THEN /\ worker' = [worker EXCEPT !.alarmPhase = "sweepQuery"]
-            /\ UNCHANGED <<retryLocked, stepAlarmed, tabs, storedRun, lastOutcome, sweepMarks,
-                           alarmArmed, driver, popup, audit>>
+            /\ UNCHANGED <<retryLocked, stepAlarms, tabs, storedRun, lastOutcome, sweepMarks,
+                           alarmArmed, driver, popup, faults, audit>>
        ELSE /\ worker' = [worker EXCEPT !.alarmPhase = "clear"]
             /\ alarmArmed' = FALSE
-            /\ UNCHANGED <<retryLocked, stepAlarmed, tabs, storedRun, lastOutcome, sweepMarks,
-                           driver, popup, audit>>
+            /\ UNCHANGED <<retryLocked, stepAlarms, tabs, storedRun, lastOutcome, sweepMarks,
+                           driver, popup, faults, audit>>
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, inFlightTab, inFlightSent, clipReplies, resweepMarks,
-                   inbox, installWake, otherPresses, kills, faults, stopPressed>>
+                   inbox, installWake, otherPresses, kills, stopPressed>>
 
 RescueQuery ==
     /\ WorkerUp /\ worker.alarmPhase = "rescueQuery"
@@ -271,7 +281,7 @@ AlarmSweepRemove ==
 
 AlarmSweepAdvance ==
     /\ WorkerUp /\ worker.alarmPhase = "advance"
-    /\ IF ~DriverLive /\ ~storedRun.active /\ ~HasAnySweep
+    /\ IF ~DriverLive /\ ~storedRun.active /\ ~HasAnySweep /\ ~worker.pendingSettle
        THEN worker' = [worker EXCEPT !.alarmPhase = "clear"] /\ alarmArmed' = FALSE
        ELSE worker' = [worker EXCEPT !.alarmPhase = "none"] /\ UNCHANGED alarmArmed
     /\ UNCHANGED <<worldVars, tabVars, storedRun, lastOutcome, sweepMarks, resweepMarks,
@@ -287,12 +297,14 @@ AlarmClear ==
 HandleHello ==
     /\ WorkerReady /\ inbox.hello
     /\ inbox' = [inbox EXCEPT !.hello = FALSE]
-    /\ IF worker.alarmPhase = "retrySettle" /\ storedRun.active
+    /\ IF worker.pendingSettle /\ storedRun.active
        THEN /\ WriteOffDeadRun(FALSE)
-            /\ worker' = [worker EXCEPT !.alarmPhase = "rescueQuery", !.quietTicks = 0]
+            /\ worker' = [worker EXCEPT !.pendingSettle = FALSE,
+                                        !.alarmPhase = IF worker.alarmPhase = "none" THEN "rescueQuery" ELSE worker.alarmPhase,
+                                        !.quietTicks = 0]
             /\ popup' = IF popup \in {"hello", "running"} THEN "open" ELSE popup
             /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
-                           tabIdsReset, stepAlarmed, inFlightTab, inFlightSent, clipReplies,
+                           tabIdsReset, stepAlarms, inFlightTab, inFlightSent, clipReplies,
                            resweepMarks, alarmArmed, driver, alarmTick, installWake, otherPresses,
                            kills, faults, stopPressed>>
        ELSE /\ popup' = IF popup = "hello" THEN (IF storedRun.active THEN "running" ELSE "open") ELSE popup
@@ -303,11 +315,11 @@ ClaimRun ==
     /\ driver' = [IdleDriver EXCEPT !.phase = "arm"]
     /\ alarmArmed' = TRUE
     /\ tabIdsReset' = FALSE
-    /\ stepAlarmed' = FALSE
+    /\ stepAlarms' = 0
     /\ inFlightTab' = 0
     /\ inFlightSent' = 0
     /\ clipReplies' = <<>>
-    /\ audit' = [audit EXCEPT !.sawRefusal = FALSE]
+    /\ audit' = [ClearRunAudit(audit) EXCEPT !.sawRefusal = FALSE, !.stopPersisted = FALSE]
 
 HandleClip ==
     /\ WorkerReady /\ inbox.clip > 0
@@ -315,11 +327,11 @@ HandleClip ==
     /\ IF DriverLive \/ storedRun.active
        THEN /\ storedRun.active /\ DriverLive
             /\ popup' = IF popup = "clip" THEN "running" ELSE popup
-            /\ UNCHANGED <<tabIdsReset, stepAlarmed, inFlightTab, inFlightSent, clipReplies,
+            /\ UNCHANGED <<tabIdsReset, stepAlarms, inFlightTab, inFlightSent, clipReplies,
                            alarmArmed, driver, audit>>
        ELSE IF retryLocked
        THEN /\ popup' = IF popup = "clip" THEN "open" ELSE popup
-            /\ UNCHANGED <<tabIdsReset, stepAlarmed, inFlightTab, inFlightSent, clipReplies,
+            /\ UNCHANGED <<tabIdsReset, stepAlarms, inFlightTab, inFlightSent, clipReplies,
                            alarmArmed, driver, audit>>
        ELSE /\ ClaimRun
             /\ UNCHANGED popup
@@ -334,12 +346,14 @@ HandleStop ==
     /\ IF DriverLive
        THEN /\ driver' = [driver EXCEPT !.stop = TRUE]
             /\ \/ /\ storedRun' = IF storedRun.active THEN [storedRun EXCEPT !.stop = TRUE] ELSE storedRun
+                  /\ audit' = [audit EXCEPT !.stopDelivered = TRUE, !.stopPersisted = @ \/ storedRun.active]
                   /\ UNCHANGED faults
                \/ /\ "StorageFail" \notin DisabledScenarios /\ storedRun.active /\ SpendFault
+                  /\ audit' = [audit EXCEPT !.stopDelivered = TRUE]
                   /\ UNCHANGED storedRun
-       ELSE UNCHANGED <<driver, storedRun, faults>>
+       ELSE UNCHANGED <<driver, storedRun, faults, audit>>
     /\ UNCHANGED <<worldVars, tabVars, lastOutcome, sweepMarks, resweepMarks, alarmArmed,
-                   worker, alarmTick, installWake, otherPresses, kills, stopPressed, audit>>
+                   worker, alarmTick, installWake, otherPresses, kills, stopPressed>>
 
 -----------------------------------------------------------------------------
 
@@ -359,16 +373,17 @@ UntilStop(phase, nextDriver) ==
 
 DriverArm ==
     /\ DriverIn("arm")
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ driver' = [driver EXCEPT !.phase = "record"]
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabVars, storageVars, eventVars, metaVars>>
 
 DriverRecord ==
     /\ DriverIn("record")
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ \/ /\ storedRun' = NewStoredRun(driver.stop)
           /\ popup' = IF popup \in {"clip", "open"} THEN "running" ELSE popup
+          /\ audit' = [audit EXCEPT !.stopPersisted = @ \/ driver.stop]
           /\ IF driver.stop
              THEN driver' = [IdleDriver EXCEPT !.phase = "decide", !.outcome = "stopped"]
              ELSE driver' = [driver EXCEPT !.phase = "open"]
@@ -376,14 +391,15 @@ DriverRecord ==
        \/ /\ "StorageFail" \notin DisabledScenarios /\ SpendFault
           /\ storedRun' = NoStoredRun
           /\ popup' = IF popup = "clip" THEN "open" ELSE popup
+          /\ audit' = [ClearRunAudit(audit) EXCEPT !.stopPersisted = FALSE]
           /\ driver' = IF HasAnySweep THEN IdleDriver ELSE [IdleDriver EXCEPT !.phase = "clear"]
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabVars, lastOutcome, sweepMarks, resweepMarks,
-                   alarmArmed, inbox, alarmTick, installWake, otherPresses, kills, stopPressed, audit>>
+                   alarmArmed, inbox, alarmTick, installWake, otherPresses, kills, stopPressed>>
 
 DriverOpen ==
     /\ DriverIn("open")
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ \/ /\ FreeTabs # {}
           /\ LET chosen == CHOOSE t \in FreeTabs : \A other \in FreeTabs : t <= other
                  opened == [driver EXCEPT !.tab = chosen, !.signInCount = @ + 1]
@@ -399,7 +415,7 @@ DriverOpen ==
 
 DriverKeep ==
     /\ DriverIn("keep")
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ \/ /\ tabs[driver.tab].loc = "none" /\ DecideOutcome("tabClosed", driver) /\ UNCHANGED faults
        \/ /\ tabs[driver.tab].loc # "none" /\ SpendFault /\ DecideOutcome("interrupted", driver)
        \/ /\ tabs[driver.tab].loc # "none" /\ UntilStop("poll", driver) /\ UNCHANGED faults
@@ -411,7 +427,7 @@ DriverPoll ==
     /\ DriverIn("poll")
     /\ LET loc == tabs[driver.tab].loc IN
        /\ loc \notin {"signin", "connect"} \/ driver.stop \/ ~online
-       /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+       /\ worker' = ResetQuiet /\ stepAlarms' = 0
        /\ \/ /\ loc # "none" /\ SpendFault /\ DecideOutcome("interrupted", driver) /\ UNCHANGED audit
           \/ /\ UNCHANGED faults
              /\ IF loc = "none"
@@ -434,7 +450,7 @@ DriverPoll ==
 
 DriverProbe ==
     /\ DriverIn("probe")
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ LET loc == tabs[driver.tab].loc IN
        \/ /\ loc \notin {"none", "errorPage"} /\ SpendFault
           /\ DecideOutcome("interrupted", driver) /\ UNCHANGED audit
@@ -452,7 +468,7 @@ DriverDeadline ==
     /\ DriverIn("poll") /\ online /\ ~driver.stop
     /\ tabs[driver.tab].loc \in {"signin", "connect"}
     /\ tabs[driver.tab].frozen
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ DecideOutcome("interrupted", driver)
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabVars, lastOutcome, sweepMarks, resweepMarks,
@@ -460,7 +476,7 @@ DriverDeadline ==
 
 DriverAccess ==
     /\ DriverIn("access")
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ \/ /\ SpendFault /\ DecideOutcome("interrupted", driver)
        \/ /\ DecideOutcome("needsSignIn", driver) /\ UNCHANGED faults
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
@@ -469,7 +485,7 @@ DriverAccess ==
 
 DriverContext ==
     /\ DriverIn("context")
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ LET err == ReadRequestOutcome(driver.tab) IN
        /\ audit' = [audit EXCEPT !.sawRefusal = @ \/ err = "blocked"]
        /\ IF err # "none"
@@ -486,7 +502,7 @@ DriverContext ==
 
 DriverList ==
     /\ DriverIn("list")
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ LET err == ReadRequestOutcome(driver.tab) IN
        /\ audit' = [audit EXCEPT !.sawRefusal = @ \/ err = "blocked"]
        /\ IF err # "none"
@@ -495,9 +511,9 @@ DriverList ==
           THEN DecideOutcome("stopped", driver)
           ELSE IF driver.pagesLeft > 1
           THEN GoPhase("list", [driver EXCEPT !.pagesLeft = @ - 1])
-          ELSE IF unclippedLeft <= refusedCount
+          ELSE IF unclippedLeft = 0
           THEN DecideOutcome("nothingToClip", driver)
-          ELSE GoPhase("clip", [driver EXCEPT !.remaining = unclippedLeft - refusedCount,
+          ELSE GoPhase("clip", [driver EXCEPT !.remaining = unclippedLeft,
                                               !.pagesLeft = 0,
                                               !.cardChanged = FALSE,
                                               !.refusedStreak = 0,
@@ -512,49 +528,57 @@ DriverLaunchClip ==
     /\ inFlightSent + Len(clipReplies) < MaxInFlight
     /\ ~driver.stop
     /\ driver.pendingHalt = "none"
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ \/ /\ inFlightTab' = driver.tab
           /\ inFlightSent' = inFlightSent + 1
           /\ driver' = [driver EXCEPT !.remaining = @ - 1]
-          /\ UNCHANGED faults
+          /\ UNCHANGED <<faults, audit>>
        \/ /\ "StorageFail" \notin DisabledScenarios /\ SpendFault
           /\ driver' = [driver EXCEPT !.pendingHalt = MergeHalt(@, "interrupted")]
+          /\ audit' = [audit EXCEPT !.haltSeen = TRUE]
           /\ UNCHANGED <<inFlightTab, inFlightSent>>
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabs, clipReplies, storageVars, eventVars,
-                   kills, stopPressed, audit>>
+                   kills, stopPressed>>
 
 DriverReceiveClip ==
     /\ DriverIn("clip")
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ \/ /\ Len(clipReplies) > 0
           /\ LET reply == Head(clipReplies)
                  rest == Tail(clipReplies)
              IN /\ clipReplies' = rest
                 /\ inFlightTab' = IF inFlightSent = 0 /\ Len(rest) = 0 THEN 0 ELSE inFlightTab
-                /\ audit' = [audit EXCEPT !.sawRefusal = @ \/ reply = "blocked"]
                 /\ storedRun' = IF reply = "blocked" /\ storedRun.active
                                 THEN [storedRun EXCEPT !.outcome = "blocked"]
                                 ELSE storedRun
                 /\ CASE reply \in {"clipped", "alreadyClipped"} ->
-                          driver' = [driver EXCEPT !.cardChanged = TRUE, !.refusedStreak = 0]
+                          /\ driver' = [driver EXCEPT !.cardChanged = TRUE, !.refusedStreak = 0]
+                          /\ audit' = [audit EXCEPT !.refusedSeq = 0]
                      [] reply = "unavailable" ->
-                          driver' = [driver EXCEPT !.refusedStreak = 0]
+                          /\ driver' = [driver EXCEPT !.refusedStreak = 0]
+                          /\ audit' = [audit EXCEPT !.refusedSeq = 0]
                      [] reply = "refused" ->
                           LET nextStreak == IF driver.refusedStreak < RefuseLimit THEN driver.refusedStreak + 1 ELSE RefuseLimit
-                          IN driver' = [driver EXCEPT !.refusedStreak = nextStreak,
-                                                      !.pendingHalt = IF nextStreak = RefuseLimit
-                                                                      THEN MergeHalt(@, "failing")
-                                                                      ELSE @]
+                              nextSeq == IF audit.refusedSeq < RefuseLimit THEN audit.refusedSeq + 1 ELSE RefuseLimit
+                          IN /\ driver' = [driver EXCEPT !.refusedStreak = nextStreak,
+                                                         !.pendingHalt = IF nextStreak = RefuseLimit
+                                                                         THEN MergeHalt(@, "failing")
+                                                                         ELSE @]
+                             /\ audit' = [audit EXCEPT !.refusedSeq = nextSeq,
+                                                       !.haltSeen = @ \/ nextSeq = RefuseLimit]
                      [] OTHER ->
-                          driver' = [driver EXCEPT !.pendingHalt = MergeHalt(@, ReplyToOutcome[reply])]
+                          /\ driver' = [driver EXCEPT !.pendingHalt = MergeHalt(@, ReplyToOutcome[reply])]
+                          /\ audit' = [audit EXCEPT !.sawRefusal = @ \/ reply = "blocked",
+                                                    !.haltSeen = TRUE]
           /\ UNCHANGED inFlightSent
        \/ /\ Len(clipReplies) = 0 /\ inFlightSent > 0
           /\ ReadTransport(driver.tab) # "none"
           /\ inFlightSent' = inFlightSent - 1
           /\ inFlightTab' = IF inFlightSent - 1 = 0 THEN 0 ELSE inFlightTab
           /\ driver' = [driver EXCEPT !.pendingHalt = MergeHalt(@, ReadTransport(driver.tab))]
-          /\ UNCHANGED <<clipReplies, storedRun, audit>>
+          /\ audit' = [audit EXCEPT !.haltSeen = TRUE]
+          /\ UNCHANGED <<clipReplies, storedRun>>
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabs, lastOutcome, sweepMarks, resweepMarks,
                    alarmArmed, eventVars, kills, faults, stopPressed>>
@@ -563,7 +587,7 @@ DriverClipDone ==
     /\ DriverIn("clip")
     /\ inFlightSent = 0 /\ Len(clipReplies) = 0
     /\ driver.pendingHalt # "none" \/ driver.stop \/ driver.remaining = 0
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ IF driver.pendingHalt # "none"
        THEN DecideOutcome(driver.pendingHalt, driver)
        ELSE IF driver.stop
@@ -577,7 +601,7 @@ DriverClipDone ==
 
 DriverTotals ==
     /\ DriverIn("totals")
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ LET err == ReadRequestOutcome(driver.tab) IN
        /\ audit' = [audit EXCEPT !.sawRefusal = @ \/ err = "blocked"]
        /\ DecideOutcome(IF err = "blocked" THEN "blocked" ELSE "done", driver)
@@ -587,7 +611,7 @@ DriverTotals ==
 
 DriverDecide ==
     /\ DriverIn("decide")
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ IF driver.tab # 0 /\ driver.outcome # "tabClosed"
        THEN driver' = [driver EXCEPT !.phase = "close"]
        ELSE driver' = [IdleDriver EXCEPT !.phase = "settle", !.outcome = driver.outcome, !.closeFailed = FALSE]
@@ -596,7 +620,7 @@ DriverDecide ==
 
 DriverClose ==
     /\ DriverIn("close")
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ LET t == driver.tab IN
        \/ /\ UNCHANGED faults
           /\ tabs' = ShutTabs(tabs, {t})
@@ -611,7 +635,7 @@ DriverClose ==
 
 DriverSettle ==
     /\ DriverIn("settle")
-    /\ stepAlarmed' = FALSE
+    /\ stepAlarms' = 0
     /\ \/ /\ UNCHANGED faults
           /\ worker' = ResetQuiet
           /\ storedRun' = NoStoredRun
@@ -620,32 +644,36 @@ DriverSettle ==
           /\ sweepMarks' = IF driver.closeFailed THEN sweepMarks \cup {"sweep"} ELSE sweepMarks
           /\ tabs' = RemarkTabs(tabs, "current", IF driver.closeFailed THEN "sweep" ELSE "retired")
           /\ popup' = IF popup = "running" THEN "open" ELSE popup
-          /\ audit' = [audit EXCEPT !.hidRefusal = @ \/ HidesRefusal(driver.outcome),
-                                    !.sawRefusal = FALSE]
+          /\ audit' = [ClearRunAudit(audit) EXCEPT !.hidRefusal = @ \/ HidesRefusal(driver.outcome),
+                                                   !.sawRefusal = FALSE,
+                                                   !.stopPersisted = FALSE,
+                                                   !.blockedCooldown = @ \/ audit.sawRefusal]
           /\ IF ~driver.closeFailed /\ ~HasAnySweep
              THEN driver' = [IdleDriver EXCEPT !.phase = "clear"]
              ELSE driver' = IdleDriver
        \/ /\ "StorageFail" \notin DisabledScenarios /\ SpendFault
-          /\ worker' = [ResetQuiet EXCEPT !.alarmPhase = "retrySettle"]
+          /\ worker' = [ResetQuiet EXCEPT !.pendingSettle = TRUE]
           /\ driver' = IdleDriver
-          /\ UNCHANGED <<retryLocked, tabs, storedRun, lastOutcome, sweepMarks, popup, audit>>
+          /\ audit' = ClearRunAudit(audit)
+          /\ UNCHANGED <<retryLocked, tabs, storedRun, lastOutcome, sweepMarks, popup>>
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, inFlightTab, inFlightSent, clipReplies, resweepMarks,
                    alarmArmed, inbox, alarmTick, installWake, otherPresses, kills, stopPressed>>
 
 DriverClear ==
     /\ DriverIn("clear")
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ alarmArmed' = IF HasAnySweep THEN alarmArmed ELSE FALSE
     /\ driver' = IdleDriver
+    /\ audit' = ClearRunAudit(audit)
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabVars, storedRun, lastOutcome, sweepMarks,
-                   resweepMarks, eventVars, metaVars>>
+                   resweepMarks, eventVars, kills, faults, stopPressed>>
 
 DriverCrash ==
     /\ WorkerUp /\ DriverHealthy /\ SpendFault
     /\ driver' = [driver EXCEPT !.phase = "crashed"]
-    /\ stepAlarmed' = FALSE
+    /\ stepAlarms' = 0
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabVars, storageVars, worker, eventVars,
                    kills, stopPressed, audit>>
@@ -657,11 +685,11 @@ ConnectRedirectOverdue ==
 
 AlarmFire ==
     /\ alarmArmed /\ ~alarmTick /\ browser = "open" /\ extension = "on"
-    /\ worker.alarmPhase \in {"none", "retrySettle"}
+    /\ worker.alarmPhase = "none"
     /\ ~ConnectRedirectOverdue
-    /\ ~(DriverLive /\ DriverHealthy /\ stepAlarmed)
+    /\ ~(DriverLive /\ DriverHealthy /\ stepAlarms = 2)
     /\ alarmTick' = TRUE
-    /\ stepAlarmed' = IF DriverLive /\ DriverHealthy THEN TRUE ELSE stepAlarmed
+    /\ stepAlarms' = IF DriverLive /\ DriverHealthy THEN stepAlarms + 1 ELSE stepAlarms
     /\ tabs' = [t \in Tabs |->
                   IF tabs[t].loc = "connect" /\ ~tabs[t].frozen /\ online
                   THEN [tabs[t] EXCEPT !.connectTicks = 1]
@@ -697,7 +725,7 @@ PressOther ==
     /\ UNCHANGED <<worldVars, tabVars, storageVars, worker, driver, popup, alarmTick, installWake, metaVars>>
 
 RetryPress ==
-    /\ popup \in {"closed", "open", "running", "noAnswer"} /\ browser = "open" /\ extension = "on" /\ online
+    /\ popup \in {"closed", "open", "noAnswer"} /\ browser = "open" /\ extension = "on" /\ online
     /\ ~storedRun.active /\ ~DriverLive /\ ~retryLocked
     /\ lastOutcome \in RetryableOutcomes \cup {"none"} /\ inbox.clip = 0
     /\ popup' = "clip"
@@ -721,7 +749,7 @@ PopupOrphaned ==
 PopupTimeout ==
     /\ "PopupTimeout" \notin DisabledScenarios
     /\ popup \in PopupWaiting
-    /\ (PopupOrphaned \/ "Popup" \notin DisabledScenarios)
+    /\ (PopupOrphaned \/ "SpuriousTimeout" \notin DisabledScenarios)
     /\ popup' = "noAnswer"
     /\ UNCHANGED <<worldVars, tabVars, storageVars, worker, driver, inbox, alarmTick, installWake, otherPresses, metaVars>>
 
@@ -760,43 +788,46 @@ GoOffline ==
                   THEN [tabs[t] EXCEPT !.loc = "away", !.connectTicks = 0]
                   ELSE tabs[t]]
     /\ UNCHANGED <<browser, extension, kroger, session, unclippedLeft, refusedCount,
-                   tabIdsReset, retryLocked, stepAlarmed, inFlightTab, inFlightSent, clipReplies,
+                   tabIdsReset, retryLocked, stepAlarms, inFlightTab, inFlightSent, clipReplies,
                    storageVars, worker, driver, eventVars, kills, stopPressed, audit>>
 
 GoOnline ==
     /\ ~online /\ online' = TRUE
     /\ UNCHANGED <<browser, extension, kroger, session, unclippedLeft, refusedCount,
-                   tabIdsReset, retryLocked, stepAlarmed, tabVars, storageVars, worker, driver, eventVars, metaVars>>
+                   tabIdsReset, retryLocked, stepAlarms, tabVars, storageVars, worker, driver, eventVars, metaVars>>
 
 KrogerChanges(nextState) ==
     /\ "Kroger" \notin DisabledScenarios
     /\ DriverLive \/ inbox.clip > 0
     /\ kroger = "ok" /\ SpendFault /\ kroger' = nextState
     /\ UNCHANGED <<browser, extension, online, session, unclippedLeft, refusedCount,
-                   tabIdsReset, retryLocked, stepAlarmed, tabVars, storageVars, worker, driver,
+                   tabIdsReset, retryLocked, stepAlarms, tabVars, storageVars, worker, driver,
                    eventVars, kills, stopPressed, audit>>
 
 KrogerRecovers ==
     /\ kroger # "ok" /\ kroger' = "ok"
     /\ UNCHANGED <<browser, extension, online, session, unclippedLeft, refusedCount,
-                   tabIdsReset, retryLocked, stepAlarmed, tabVars, storageVars, worker, driver, eventVars, metaVars>>
+                   tabIdsReset, retryLocked, stepAlarms, tabVars, storageVars, worker, driver, eventVars, metaVars>>
 
 SessionLapses(nextSession) ==
     /\ "Session" \notin DisabledScenarios
     /\ session = "in" /\ SpendFault /\ session' = nextSession
     /\ UNCHANGED <<browser, extension, online, kroger, unclippedLeft, refusedCount,
-                   tabIdsReset, retryLocked, stepAlarmed, tabVars, storageVars, worker, driver,
+                   tabIdsReset, retryLocked, stepAlarms, tabVars, storageVars, worker, driver,
                    eventVars, kills, stopPressed, audit>>
 
 UserSignsIn ==
     /\ session = "out" /\ browser = "open" /\ session' = "in"
     /\ UNCHANGED <<browser, extension, online, kroger, unclippedLeft, refusedCount,
-                   tabIdsReset, retryLocked, stepAlarmed, tabVars, storageVars, worker, driver, eventVars, metaVars>>
+                   tabIdsReset, retryLocked, stepAlarms, tabVars, storageVars, worker, driver, eventVars, metaVars>>
 
 RetryLockExpires ==
-    /\ retryLocked /\ retryLocked' = FALSE
+    /\ retryLocked \/ audit.blockedCooldown
+    /\ retryLocked' = FALSE
+    /\ audit' = [audit EXCEPT !.blockedCooldown = FALSE]
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
-                   tabIdsReset, stepAlarmed, tabVars, storageVars, worker, driver, eventVars, metaVars>>
+                   tabIdsReset, stepAlarms, tabVars, storageVars, worker, driver, eventVars,
+                   kills, faults, stopPressed>>
 
 SignInLands(t) ==
     /\ tabs[t].loc = "signin" /\ ~tabs[t].frozen /\ online /\ browser = "open"
@@ -811,7 +842,7 @@ SignInLands(t) ==
                                     ![t].connectTicks = IF alarmTick \/ worker.alarmPhase = "sweepQuery" THEN 1 ELSE 0]
             /\ session' = IF session = "lapsed" THEN "in" ELSE session
     /\ UNCHANGED <<browser, extension, online, kroger, unclippedLeft, refusedCount,
-                   tabIdsReset, retryLocked, stepAlarmed, inFlightTab, inFlightSent, clipReplies,
+                   tabIdsReset, retryLocked, stepAlarms, inFlightTab, inFlightSent, clipReplies,
                    storageVars, worker, driver, eventVars, metaVars>>
 
 SignInLoadFails(t) ==
@@ -856,7 +887,7 @@ ClipLands ==
                   \/ /\ clipReplies' = Append(clipReplies, "refused")
                      /\ refusedCount' = IF refusedCount < unclippedLeft THEN refusedCount + 1 ELSE refusedCount
                      /\ UNCHANGED unclippedLeft
-    /\ UNCHANGED <<browser, extension, online, kroger, session, tabIdsReset, retryLocked, stepAlarmed,
+    /\ UNCHANGED <<browser, extension, online, kroger, session, tabIdsReset, retryLocked, stepAlarms,
                    tabs, inFlightTab, storageVars, worker, driver, eventVars, kills, stopPressed, audit>>
 
 ResidualUserSignIn(t) ==
@@ -866,7 +897,7 @@ ResidualUserSignIn(t) ==
     /\ tabs' = [tabs EXCEPT ![t] = [@ EXCEPT !.loc = "coupons", !.owner = "user", !.active = TRUE]]
     /\ session' = "in"
     /\ UNCHANGED <<browser, extension, online, kroger, unclippedLeft, refusedCount,
-                   tabIdsReset, retryLocked, stepAlarmed, inFlightTab, inFlightSent, clipReplies,
+                   tabIdsReset, retryLocked, stepAlarms, inFlightTab, inFlightSent, clipReplies,
                    storageVars, worker, driver, eventVars, metaVars>>
 
 UserOpensTab(t) ==
@@ -889,7 +920,7 @@ KillWorker ==
     /\ WorkerMemoryLost
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabVars, storageVars, popup, installWake, otherPresses,
-                   faults, stopPressed, audit>>
+                   faults, stopPressed>>
 
 ReloadExtension ==
     /\ "Lifecycle" \notin DisabledScenarios
@@ -897,7 +928,7 @@ ReloadExtension ==
     /\ WorkerMemoryLost /\ alarmArmed' = FALSE /\ installWake' = TRUE /\ popup' = "closed"
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabVars, storedRun, lastOutcome, sweepMarks, resweepMarks,
-                   otherPresses, kills, stopPressed, audit>>
+                   otherPresses, kills, stopPressed>>
 
 DisableExtension ==
     /\ "Lifecycle" \notin DisabledScenarios
@@ -905,12 +936,12 @@ DisableExtension ==
     /\ extension' = "off" /\ WorkerMemoryLost /\ popup' = "closed"
     /\ UNCHANGED <<browser, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabVars, storageVars, installWake, otherPresses,
-                   kills, stopPressed, audit>>
+                   kills, stopPressed>>
 
 EnableExtension ==
     /\ extension = "off" /\ extension' = "on"
     /\ UNCHANGED <<browser, online, kroger, session, unclippedLeft, refusedCount,
-                   tabIdsReset, retryLocked, stepAlarmed, tabVars, storageVars, worker, driver, eventVars, metaVars>>
+                   tabIdsReset, retryLocked, stepAlarms, tabVars, storageVars, worker, driver, eventVars, metaVars>>
 
 BrowserClose ==
     /\ "Lifecycle" \notin DisabledScenarios
@@ -920,12 +951,12 @@ BrowserClose ==
          tabs' = [t \in Tabs |-> IF t \in keep THEN [tabs[t] EXCEPT !.frozen = FALSE, !.connectTicks = 0] ELSE EmptyTab]
     /\ inFlightTab' = 0 /\ inFlightSent' = 0 /\ clipReplies' = <<>>
     /\ UNCHANGED <<extension, online, kroger, session, unclippedLeft, refusedCount, retryLocked,
-                   storageVars, installWake, otherPresses, kills, stopPressed, audit>>
+                   storageVars, installWake, otherPresses, kills, stopPressed>>
 
 BrowserOpen ==
     /\ browser = "closed" /\ browser' = "open"
     /\ UNCHANGED <<extension, online, kroger, session, unclippedLeft, refusedCount,
-                   tabIdsReset, retryLocked, stepAlarmed, tabVars, storageVars, worker, driver, eventVars, metaVars>>
+                   tabIdsReset, retryLocked, stepAlarms, tabVars, storageVars, worker, driver, eventVars, metaVars>>
 
 -----------------------------------------------------------------------------
 
@@ -992,6 +1023,8 @@ HealthySpec == Init /\ [][Next]_vars /\ BaseFairness
 
 LeftoverTab(t) == tabs[t].owner = "extension" /\ tabs[t].loc \notin {"none", "login", "away", "otherKroger"}
 
+OpenHasFreeTab == DriverIn("open") => FreeTabs # {}
+
 OneRunTab == Cardinality({t \in Tabs : tabs[t].owner = "extension" /\ tabs[t].mark = "current"}) <= 1
 
 NoTabOutlivesRun == (WorkerIdle /\ ~storedRun.active /\ ~HasAnySweep) => \A t \in Tabs : ~LeftoverTab(t)
@@ -1014,9 +1047,15 @@ BoundedInFlight == inFlightSent + Len(clipReplies) <= MaxInFlight
 
 NoAutomaticRun == [][(~DriverLive /\ DriverLive') => inbox.clip > 0]_vars
 
-NoClipLaunchedAfterStop == [][driver.stop => inFlightSent' <= inFlightSent]_vars
+NoClipLaunchedAfterStop == [][audit.stopDelivered => inFlightSent' <= inFlightSent]_vars
 
-RetryLockRespected == [][retryLocked => (~DriverLive => ~DriverLive')]_vars
+StopSurvivesKill ==
+    [][(storedRun.active /\ ~storedRun'.active /\ ~DriverHealthy /\ storedRun.outcome = "none" /\ audit.stopPersisted)
+       => lastOutcome' = "stopped"]_vars
+
+NoClipLaunchedAfterHalt == [][audit.haltSeen => inFlightSent' <= inFlightSent]_vars
+
+RetryLockRespected == [][audit.blockedCooldown => (~DriverLive => ~DriverLive')]_vars
 
 ClaimLeavesTrace == [][(popup = "clip" /\ popup' = "running") => storedRun'.active]_vars
 

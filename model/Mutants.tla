@@ -34,6 +34,19 @@ Broken_SingleStageSweepRemove ==
 Next_SingleStageSweep == NextOf(ReconcileActions, (AlarmActions /\ worker.alarmPhase # "sweepRemove") \/ Broken_SingleStageSweepRemove, HandlerActions, DriverActions, PopupActions)
 Spec_SingleStageSweep == Init /\ [][Next_SingleStageSweep]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars((AlarmActions /\ worker.alarmPhase # "sweepRemove") \/ Broken_SingleStageSweepRemove) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions) /\ WF_vars(PopupTimeout)
 
+Broken_AdvanceOnRemoveFail ==
+    /\ WorkerUp /\ worker.alarmPhase = "sweepRemove" /\ SpendFault
+    /\ LET retired == RemarkTabs(tabs, "resweeping", "retired")
+           promoted == RemarkTabs(retired, "sweeping", "resweep")
+       IN /\ tabs' = promoted
+          /\ sweepMarks' = sweepMarks \ {"sweeping"}
+          /\ resweepMarks' = (resweepMarks \ {"resweeping"}) \cup (IF "sweeping" \in sweepMarks THEN {"resweep"} ELSE {})
+          /\ worker' = [worker EXCEPT !.alarmPhase = "advance", !.sweepSnapshot = {}]
+    /\ UNCHANGED <<worldVars, inFlightTab, inFlightSent, clipReplies, storedRun, lastOutcome, alarmArmed, driver, eventVars, kills, stopPressed, audit>>
+
+Next_AdvanceOnRemoveFail == NextOf(ReconcileActions, AlarmActions \/ Broken_AdvanceOnRemoveFail, HandlerActions, DriverActions, PopupActions)
+Spec_AdvanceOnRemoveFail == Init /\ [][Next_AdvanceOnRemoveFail]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions \/ Broken_AdvanceOnRemoveFail) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions) /\ WF_vars(PopupTimeout)
+
 Broken_DuplicateTabOpen ==
     /\ DriverIn("open") /\ FreeTabs # {}
     /\ LET first == CHOOSE t \in FreeTabs : \A other \in FreeTabs : t <= other
@@ -42,7 +55,7 @@ Broken_DuplicateTabOpen ==
           /\ LET second == CHOOSE t \in rest : \A other \in rest : t <= other
              IN /\ tabs' = [tabs EXCEPT ![first] = NewRunTab, ![second] = NewRunTab]
                 /\ driver' = [driver EXCEPT !.phase = "keep", !.tab = first, !.signInCount = @ + 1]
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, inFlightTab, inFlightSent, clipReplies, storageVars, eventVars, metaVars>>
 
@@ -54,14 +67,14 @@ Broken_RecordBeforeAlarmClaim ==
     /\ inbox' = [inbox EXCEPT !.clip = @ - 1]
     /\ driver' = [IdleDriver EXCEPT !.phase = "arm"]
     /\ storedRun' = NewStoredRun(FALSE)
-    /\ tabIdsReset' = FALSE /\ stepAlarmed' = FALSE
-    /\ audit' = [audit EXCEPT !.sawRefusal = FALSE]
+    /\ tabIdsReset' = FALSE /\ stepAlarms' = 0
+    /\ audit' = [ClearRunAudit(audit) EXCEPT !.sawRefusal = FALSE, !.stopPersisted = FALSE]
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount, retryLocked,
                    tabVars, lastOutcome, sweepMarks, resweepMarks, alarmArmed, worker,
                    popup, alarmTick, installWake, otherPresses, kills, faults, stopPressed>>
 
 Broken_RecordBeforeAlarmArm ==
-    /\ DriverIn("arm") /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ DriverIn("arm") /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ alarmArmed' = TRUE /\ driver' = [driver EXCEPT !.phase = "record"]
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabVars, storedRun, lastOutcome, sweepMarks, resweepMarks, eventVars, metaVars>>
@@ -73,8 +86,8 @@ Broken_NoWatchdogClaim ==
     /\ WorkerReady /\ inbox.clip > 0 /\ ~DriverLive /\ ~storedRun.active /\ ~retryLocked
     /\ inbox' = [inbox EXCEPT !.clip = @ - 1]
     /\ driver' = [IdleDriver EXCEPT !.phase = "arm"]
-    /\ tabIdsReset' = FALSE /\ stepAlarmed' = FALSE
-    /\ audit' = [audit EXCEPT !.sawRefusal = FALSE]
+    /\ tabIdsReset' = FALSE /\ stepAlarms' = 0
+    /\ audit' = [ClearRunAudit(audit) EXCEPT !.sawRefusal = FALSE, !.stopPersisted = FALSE]
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount, retryLocked,
                    tabVars, storageVars, worker, popup, alarmTick, installWake, otherPresses, kills, faults, stopPressed>>
 
@@ -82,14 +95,34 @@ Next_NoWatchdog == NextOf(ReconcileActions, AlarmActions, HandleHello \/ HandleS
 Spec_NoWatchdog == Init /\ [][Next_NoWatchdog]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandleHello \/ HandleStop \/ Broken_NoWatchdogClaim) /\ WF_vars(DriverActions) /\ WF_vars(PopupTimeout)
 
 Broken_NoLiveWatchdogAlarm ==
-    /\ WorkerReady /\ alarmTick /\ worker.alarmPhase = "none" /\ DriverLive
+    /\ WorkerReady /\ alarmTick /\ worker.alarmPhase = "none" /\ ~worker.pendingSettle /\ DriverLive
     /\ alarmTick' = FALSE
-    /\ worker' = [worker EXCEPT !.skipAlarmSweep = FALSE,
-                                !.alarmPhase = IF ~worker.skipAlarmSweep /\ HasAnySweep THEN "sweepQuery" ELSE "none"]
+    /\ worker' = [worker EXCEPT !.alarmPhase = IF HasAnySweep THEN "sweepQuery" ELSE "none"]
     /\ UNCHANGED <<worldVars, tabVars, storageVars, driver, popup, inbox, installWake, otherPresses, metaVars>>
 
 Next_NoLiveWatchdog == NextOf(ReconcileActions, (OnAlarm /\ ~DriverLive) \/ Broken_NoLiveWatchdogAlarm \/ RescueQuery \/ RescueRemove \/ AlarmSweepQuery \/ AlarmSweepRemove \/ AlarmSweepAdvance \/ AlarmClear, HandlerActions, DriverActions, PopupActions)
 Spec_NoLiveWatchdog == Init /\ [][Next_NoLiveWatchdog]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars((OnAlarm /\ ~DriverLive) \/ Broken_NoLiveWatchdogAlarm \/ RescueQuery \/ RescueRemove \/ AlarmSweepQuery \/ AlarmSweepRemove \/ AlarmSweepAdvance \/ AlarmClear) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions) /\ WF_vars(PopupTimeout)
+
+Broken_OneTickWatchdogAlarm ==
+    /\ WorkerReady /\ alarmTick /\ worker.alarmPhase = "none" /\ ~worker.pendingSettle /\ DriverLive /\ worker.quietTicks = 1
+    /\ alarmTick' = FALSE
+    /\ driver' = IdleDriver
+    /\ stepAlarms' = 0
+    /\ popup' = IF popup \in {"clip", "running"} THEN "open" ELSE popup
+    /\ IF storedRun.active
+       THEN /\ WriteOffDeadRun(DriverHealthy)
+            /\ worker' = [worker EXCEPT !.alarmPhase = "rescueQuery", !.quietTicks = 0]
+            /\ UNCHANGED alarmArmed
+       ELSE /\ worker' = [worker EXCEPT !.alarmPhase = IF HasAnySweep THEN "none" ELSE "clear", !.quietTicks = 0]
+            /\ alarmArmed' = HasAnySweep
+            /\ audit' = [ClearRunAudit(audit) EXCEPT !.rescuedHealthy = @ \/ DriverHealthy]
+            /\ UNCHANGED <<retryLocked, tabs, storedRun, lastOutcome, sweepMarks>>
+    /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
+                   tabIdsReset, inFlightTab, inFlightSent, clipReplies, resweepMarks,
+                   inbox, installWake, otherPresses, kills, faults, stopPressed>>
+
+Next_OneTickWatchdog == NextOf(ReconcileActions, (OnAlarm /\ ~(DriverLive /\ worker.quietTicks = 1)) \/ Broken_OneTickWatchdogAlarm \/ RescueQuery \/ RescueRemove \/ AlarmSweepQuery \/ AlarmSweepRemove \/ AlarmSweepAdvance \/ AlarmClear, HandlerActions, DriverActions, PopupActions)
+Spec_OneTickWatchdog == Init /\ [][Next_OneTickWatchdog]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars((OnAlarm /\ ~(DriverLive /\ worker.quietTicks = 1)) \/ Broken_OneTickWatchdogAlarm \/ RescueQuery \/ RescueRemove \/ AlarmSweepQuery \/ AlarmSweepRemove \/ AlarmSweepAdvance \/ AlarmClear) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions) /\ WF_vars(PopupTimeout)
 
 Broken_AnswerBeforeRecordClip ==
     /\ WorkerReady /\ inbox.clip > 0 /\ ~DriverLive /\ ~storedRun.active /\ ~retryLocked
@@ -125,27 +158,27 @@ Spec_DropMessage ==
     /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandleClip \/ HandleStop) /\ WF_vars(DriverActions)
 
 Broken_RescueIgnoresPopupAlarm ==
-    /\ WorkerReady /\ alarmTick /\ worker.alarmPhase = "none" /\ DriverLive /\ worker.quietTicks = 1
+    /\ WorkerReady /\ alarmTick /\ worker.alarmPhase = "none" /\ ~worker.pendingSettle /\ DriverLive /\ worker.quietTicks = 2
     /\ alarmTick' = FALSE
     /\ driver' = IdleDriver
-    /\ stepAlarmed' = FALSE
+    /\ stepAlarms' = 0
     /\ IF storedRun.active
        THEN /\ WriteOffDeadRun(DriverHealthy)
             /\ worker' = [worker EXCEPT !.alarmPhase = "rescueQuery", !.quietTicks = 0]
             /\ UNCHANGED alarmArmed
        ELSE /\ worker' = [worker EXCEPT !.alarmPhase = IF HasAnySweep THEN "none" ELSE "clear", !.quietTicks = 0]
             /\ alarmArmed' = HasAnySweep
-            /\ audit' = [audit EXCEPT !.rescuedHealthy = @ \/ DriverHealthy]
+            /\ audit' = [ClearRunAudit(audit) EXCEPT !.rescuedHealthy = @ \/ DriverHealthy]
             /\ UNCHANGED <<retryLocked, tabs, storedRun, lastOutcome, sweepMarks>>
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, inFlightTab, inFlightSent, clipReplies, resweepMarks,
                    popup, inbox, installWake, otherPresses, kills, faults, stopPressed>>
 
-Next_RescueIgnoresPopup == NextOf(ReconcileActions, (OnAlarm /\ ~(worker.alarmPhase = "none" /\ DriverLive /\ worker.quietTicks = 1)) \/ Broken_RescueIgnoresPopupAlarm \/ RescueQuery \/ RescueRemove \/ AlarmSweepQuery \/ AlarmSweepRemove \/ AlarmSweepAdvance \/ AlarmClear, HandlerActions, DriverActions, PopupActions)
+Next_RescueIgnoresPopup == NextOf(ReconcileActions, (OnAlarm /\ ~(~worker.pendingSettle /\ DriverLive /\ worker.quietTicks = 2)) \/ Broken_RescueIgnoresPopupAlarm \/ RescueQuery \/ RescueRemove \/ AlarmSweepQuery \/ AlarmSweepRemove \/ AlarmSweepAdvance \/ AlarmClear, HandlerActions, DriverActions, PopupActions)
 Spec_RescueIgnoresPopup ==
     /\ Init
     /\ [][Next_RescueIgnoresPopup]_vars
-    /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars((OnAlarm /\ ~(worker.alarmPhase = "none" /\ DriverLive /\ worker.quietTicks = 1)) \/ Broken_RescueIgnoresPopupAlarm \/ RescueQuery \/ RescueRemove \/ AlarmSweepQuery \/ AlarmSweepRemove \/ AlarmSweepAdvance \/ AlarmClear) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions)
+    /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars((OnAlarm /\ ~(~worker.pendingSettle /\ DriverLive /\ worker.quietTicks = 2)) \/ Broken_RescueIgnoresPopupAlarm \/ RescueQuery \/ RescueRemove \/ AlarmSweepQuery \/ AlarmSweepRemove \/ AlarmSweepAdvance \/ AlarmClear) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions)
 
 Broken_PopupBeforeReadyHello ==
     /\ WorkerUp /\ worker.reconcilePhase # "ready" /\ inbox.hello
@@ -165,7 +198,7 @@ Next_NoReconcile == NextOf(ReconcileGet \/ Broken_NoReconcileArm \/ ReconcileQue
 Spec_NoReconcile == Init /\ [][Next_NoReconcile]_vars /\ EnvFairness /\ WF_vars(ReconcileGet \/ Broken_NoReconcileArm \/ ReconcileQuery \/ ReconcileRemove) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions) /\ WF_vars(PopupTimeout)
 
 Broken_MemoryRecord ==
-    /\ DriverIn("record") /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ DriverIn("record") /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ popup' = IF popup = "clip" THEN "running" ELSE popup
     /\ driver' = [driver EXCEPT !.phase = "open"]
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
@@ -175,7 +208,7 @@ Next_MemoryRecord == NextOf(ReconcileActions, AlarmActions, HandlerActions, Driv
 Spec_MemoryRecord == Init /\ [][Next_MemoryRecord]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions) /\ WF_vars(DriverWithout("record") \/ Broken_MemoryRecord) /\ WF_vars(PopupTimeout)
 
 Broken_ForgetOutcomeContext ==
-    /\ DriverIn("context") /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE /\ ReadRequestOutcome(driver.tab) = "blocked"
+    /\ DriverIn("context") /\ worker' = ResetQuiet /\ stepAlarms' = 0 /\ ReadRequestOutcome(driver.tab) = "blocked"
     /\ audit' = [audit EXCEPT !.sawRefusal = TRUE]
     /\ driver' = [driver EXCEPT !.phase = "decide", !.outcome = "blocked"]
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
@@ -186,10 +219,10 @@ Spec_ForgetOutcome == Init /\ [][Next_ForgetOutcome]_vars /\ EnvFairness /\ WF_v
 
 Broken_NoClipWriteAheadReceive ==
     /\ DriverIn("clip") /\ Len(clipReplies) > 0 /\ Head(clipReplies) = "blocked"
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ clipReplies' = Tail(clipReplies)
     /\ inFlightTab' = IF inFlightSent = 0 /\ Len(Tail(clipReplies)) = 0 THEN 0 ELSE inFlightTab
-    /\ audit' = [audit EXCEPT !.sawRefusal = TRUE]
+    /\ audit' = [audit EXCEPT !.sawRefusal = TRUE, !.haltSeen = TRUE]
     /\ driver' = [driver EXCEPT !.pendingHalt = "blocked"]
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabs, inFlightSent, storageVars, eventVars, kills, faults, stopPressed>>
@@ -200,7 +233,7 @@ Spec_NoClipWriteAhead == Init /\ [][Next_NoClipWriteAhead]_vars /\ EnvFairness /
 Broken_StopFirstClipDone ==
     /\ DriverIn("clip") /\ inFlightSent = 0 /\ Len(clipReplies) = 0
     /\ driver.stop /\ driver.pendingHalt = "blocked"
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ DecideOutcome("stopped", driver)
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabVars, lastOutcome, sweepMarks, resweepMarks, alarmArmed, eventVars, metaVars>>
@@ -274,34 +307,43 @@ Next_KeepSweepMark == NextOf(ReconcileActions, (AlarmActions /\ worker.alarmPhas
 Spec_KeepSweepMark == Init /\ [][Next_KeepSweepMark]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars((AlarmActions /\ worker.alarmPhase # "sweepRemove") \/ Broken_KeepSweepMarkRemove) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions) /\ WF_vars(PopupTimeout)
 
 Broken_CloseFailForgottenSettle ==
-    /\ DriverIn("settle") /\ driver.closeFailed /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ DriverIn("settle") /\ driver.closeFailed /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ storedRun' = NoStoredRun
     /\ lastOutcome' = driver.outcome
     /\ retryLocked' = (driver.outcome = "blocked")
     /\ tabs' = RemarkTabs(tabs, "current", "retired")
-    /\ audit' = [audit EXCEPT !.hidRefusal = @ \/ HidesRefusal(driver.outcome), !.sawRefusal = FALSE]
+    /\ popup' = IF popup = "running" THEN "open" ELSE popup
+    /\ audit' = [ClearRunAudit(audit) EXCEPT !.hidRefusal = @ \/ HidesRefusal(driver.outcome),
+                                             !.sawRefusal = FALSE,
+                                             !.stopPersisted = FALSE,
+                                             !.blockedCooldown = @ \/ audit.sawRefusal]
     /\ driver' = IF ~HasAnySweep THEN [IdleDriver EXCEPT !.phase = "clear"] ELSE IdleDriver
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount, tabIdsReset,
-                   inFlightTab, inFlightSent, clipReplies, sweepMarks, resweepMarks, alarmArmed, eventVars, kills, faults, stopPressed>>
+                   inFlightTab, inFlightSent, clipReplies, sweepMarks, resweepMarks, alarmArmed,
+                   inbox, alarmTick, installWake, otherPresses, kills, faults, stopPressed>>
 
 Next_CloseFailForgotten == NextOf(ReconcileActions, AlarmActions, HandlerActions, DriverActions \/ Broken_CloseFailForgottenSettle, PopupActions)
 Spec_CloseFailForgotten == Init /\ [][Next_CloseFailForgotten]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions \/ Broken_CloseFailForgottenSettle) /\ WF_vars(PopupTimeout)
 
 Broken_ClearBeforeCloseDecide ==
-    /\ DriverIn("decide") /\ driver.tab # 0 /\ driver.outcome # "tabClosed" /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ DriverIn("decide") /\ driver.tab # 0 /\ driver.outcome # "tabClosed" /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ storedRun' = NoStoredRun
     /\ lastOutcome' = driver.outcome
     /\ retryLocked' = (driver.outcome = "blocked")
-    /\ audit' = [audit EXCEPT !.hidRefusal = @ \/ HidesRefusal(driver.outcome), !.sawRefusal = FALSE]
+    /\ popup' = IF popup = "running" THEN "open" ELSE popup
+    /\ audit' = [ClearRunAudit(audit) EXCEPT !.hidRefusal = @ \/ HidesRefusal(driver.outcome),
+                                             !.sawRefusal = FALSE,
+                                             !.stopPersisted = FALSE,
+                                             !.blockedCooldown = @ \/ audit.sawRefusal]
     /\ driver' = [driver EXCEPT !.phase = "close"]
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount, tabIdsReset,
-                   tabVars, sweepMarks, resweepMarks, alarmArmed, eventVars, kills, faults, stopPressed>>
+                   tabVars, sweepMarks, resweepMarks, alarmArmed, inbox, alarmTick, installWake, otherPresses, kills, faults, stopPressed>>
 
 Next_ClearBeforeClose == NextOf(ReconcileActions, AlarmActions, HandlerActions, DriverActions \/ Broken_ClearBeforeCloseDecide, PopupActions)
 Spec_ClearBeforeClose == Init /\ [][Next_ClearBeforeClose]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions \/ Broken_ClearBeforeCloseDecide) /\ WF_vars(PopupTimeout)
 
 Broken_AlarmClearedFirstDecide ==
-    /\ DriverIn("decide") /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ DriverIn("decide") /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ alarmArmed' = FALSE
     /\ driver' = [driver EXCEPT !.phase = IF driver.tab # 0 /\ driver.outcome # "tabClosed" THEN "close" ELSE "settle"]
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
@@ -312,11 +354,12 @@ Spec_AlarmClearedFirst == Init /\ [][Next_AlarmClearedFirst]_vars /\ EnvFairness
 
 Broken_ClearAlarmOnSettleFail ==
     /\ DriverIn("settle") /\ "StorageFail" \notin DisabledScenarios /\ SpendFault
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ alarmArmed' = FALSE
     /\ driver' = IdleDriver
+    /\ audit' = ClearRunAudit(audit)
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
-                   tabIdsReset, retryLocked, tabVars, storedRun, lastOutcome, sweepMarks, resweepMarks, eventVars, kills, stopPressed, audit>>
+                   tabIdsReset, retryLocked, tabVars, storedRun, lastOutcome, sweepMarks, resweepMarks, eventVars, kills, stopPressed>>
 
 Next_ClearAlarmOnSettleFail == NextOf(ReconcileActions, AlarmActions, HandlerActions, DriverActions \/ Broken_ClearAlarmOnSettleFail, PopupActions)
 Spec_ClearAlarmOnSettleFail == Init /\ [][Next_ClearAlarmOnSettleFail]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions \/ Broken_ClearAlarmOnSettleFail) /\ WF_vars(PopupTimeout)
@@ -327,7 +370,7 @@ Spec_NoDeadline == Init /\ [][Next_NoDeadline]_vars /\ EnvFairness /\ WF_vars(Re
 Broken_NoStopCheckLaunch ==
     /\ DriverIn("clip") /\ driver.remaining > 0 /\ inFlightSent + Len(clipReplies) < MaxInFlight
     /\ driver.stop /\ driver.pendingHalt = "none"
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ inFlightTab' = driver.tab /\ inFlightSent' = inFlightSent + 1
     /\ driver' = [driver EXCEPT !.remaining = @ - 1]
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
@@ -336,10 +379,35 @@ Broken_NoStopCheckLaunch ==
 Next_NoStopCheck == NextOf(ReconcileActions, AlarmActions, HandlerActions, DriverActions \/ Broken_NoStopCheckLaunch, PopupActions)
 Spec_NoStopCheck == Init /\ [][Next_NoStopCheck]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions \/ Broken_NoStopCheckLaunch) /\ WF_vars(PopupTimeout)
 
+Broken_StopIgnored ==
+    /\ WorkerReady /\ inbox.stop
+    /\ inbox' = [inbox EXCEPT !.stop = FALSE]
+    /\ popup' = IF popup = "stop" THEN (IF storedRun.active THEN "running" ELSE "open") ELSE popup
+    /\ IF DriverLive
+       THEN audit' = [audit EXCEPT !.stopDelivered = TRUE]
+       ELSE UNCHANGED audit
+    /\ UNCHANGED <<worldVars, tabVars, storageVars, worker, driver, alarmTick, installWake, otherPresses, kills, faults, stopPressed>>
+
+Next_StopIgnored == NextOf(ReconcileActions, AlarmActions, HandleHello \/ HandleClip \/ Broken_StopIgnored, DriverActions, PopupActions)
+Spec_StopIgnored == Init /\ [][Next_StopIgnored]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandleHello \/ HandleClip \/ Broken_StopIgnored) /\ WF_vars(DriverActions) /\ WF_vars(PopupTimeout)
+
+Broken_ForgetStoredStop ==
+    /\ WorkerReady /\ inbox.stop
+    /\ inbox' = [inbox EXCEPT !.stop = FALSE]
+    /\ popup' = IF popup = "stop" THEN (IF storedRun.active THEN "running" ELSE "open") ELSE popup
+    /\ IF DriverLive
+       THEN /\ driver' = [driver EXCEPT !.stop = TRUE]
+            /\ audit' = [audit EXCEPT !.stopDelivered = TRUE, !.stopPersisted = @ \/ storedRun.active]
+       ELSE UNCHANGED <<driver, audit>>
+    /\ UNCHANGED <<worldVars, tabVars, storageVars, worker, alarmTick, installWake, otherPresses, kills, faults, stopPressed>>
+
+Next_ForgetStoredStop == NextOf(ReconcileActions, AlarmActions, HandleHello \/ HandleClip \/ Broken_ForgetStoredStop, DriverActions, PopupActions)
+Spec_ForgetStoredStop == Init /\ [][Next_ForgetStoredStop]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandleHello \/ HandleClip \/ Broken_ForgetStoredStop) /\ WF_vars(DriverActions) /\ WF_vars(PopupTimeout)
+
 Broken_RetryAfterStopReceive ==
     /\ DriverIn("clip") /\ Len(clipReplies) > 0 /\ Head(clipReplies) \in {"failing", "refused"}
     /\ driver.stop /\ inFlightSent < Coupons
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ clipReplies' = Tail(clipReplies)
     /\ inFlightTab' = driver.tab /\ inFlightSent' = inFlightSent + 1
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
@@ -348,18 +416,45 @@ Broken_RetryAfterStopReceive ==
 Next_RetryAfterStop == NextOf(ReconcileActions, AlarmActions, HandlerActions, DriverActions \/ Broken_RetryAfterStopReceive, PopupActions)
 Spec_RetryAfterStop == Init /\ [][Next_RetryAfterStop]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions \/ Broken_RetryAfterStopReceive) /\ WF_vars(PopupTimeout)
 
-Broken_NoFinallyOpen ==
-    /\ DriverIn("open") /\ SpendFault /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
-    /\ driver' = IdleDriver
+Broken_LaunchAfterHalt ==
+    /\ DriverIn("clip") /\ driver.remaining > 0 /\ inFlightSent + Len(clipReplies) < MaxInFlight
+    /\ ~driver.stop /\ driver.pendingHalt # "none"
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
+    /\ inFlightTab' = driver.tab /\ inFlightSent' = inFlightSent + 1
+    /\ driver' = [driver EXCEPT !.remaining = @ - 1]
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
-                   tabIdsReset, retryLocked, tabVars, storageVars, eventVars, kills, stopPressed, audit>>
+                   tabIdsReset, retryLocked, tabs, clipReplies, storageVars, eventVars, metaVars>>
+
+Next_LaunchAfterHalt == NextOf(ReconcileActions, AlarmActions, HandlerActions, DriverActions \/ Broken_LaunchAfterHalt, PopupActions)
+Spec_LaunchAfterHalt == Init /\ [][Next_LaunchAfterHalt]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions \/ Broken_LaunchAfterHalt) /\ WF_vars(PopupTimeout)
+
+Broken_IgnoreRefusedStreakReceive ==
+    /\ DriverIn("clip") /\ Len(clipReplies) > 0 /\ Head(clipReplies) = "refused"
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
+    /\ LET rest == Tail(clipReplies)
+           nextSeq == IF audit.refusedSeq < RefuseLimit THEN audit.refusedSeq + 1 ELSE RefuseLimit
+       IN /\ clipReplies' = rest
+          /\ inFlightTab' = IF inFlightSent = 0 /\ Len(rest) = 0 THEN 0 ELSE inFlightTab
+          /\ audit' = [audit EXCEPT !.refusedSeq = nextSeq, !.haltSeen = @ \/ nextSeq = RefuseLimit]
+    /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
+                   tabIdsReset, retryLocked, tabs, inFlightSent, storageVars, driver, eventVars, kills, faults, stopPressed>>
+
+Next_IgnoreRefusedStreak == NextOf(ReconcileActions, AlarmActions, HandlerActions, (DriverActions /\ ~(driver.phase = "clip" /\ Len(clipReplies) > 0 /\ Head(clipReplies) = "refused")) \/ Broken_IgnoreRefusedStreakReceive, PopupActions)
+Spec_IgnoreRefusedStreak == Init /\ [][Next_IgnoreRefusedStreak]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions) /\ WF_vars((DriverActions /\ ~(driver.phase = "clip" /\ Len(clipReplies) > 0 /\ Head(clipReplies) = "refused")) \/ Broken_IgnoreRefusedStreakReceive) /\ WF_vars(PopupTimeout)
+
+Broken_NoFinallyOpen ==
+    /\ DriverIn("open") /\ SpendFault /\ worker' = ResetQuiet /\ stepAlarms' = 0
+    /\ driver' = IdleDriver
+    /\ audit' = ClearRunAudit(audit)
+    /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
+                   tabIdsReset, retryLocked, tabVars, storageVars, eventVars, kills, stopPressed>>
 
 Next_NoFinally == NextOf(ReconcileActions, AlarmActions, HandlerActions, DriverActions \/ Broken_NoFinallyOpen, PopupActions)
 Spec_NoFinally == Init /\ [][Next_NoFinally]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions \/ Broken_NoFinallyOpen) /\ WF_vars(PopupTimeout)
 
 Broken_DropResetQuietPoll ==
     /\ DriverIn("poll") /\ tabs[driver.tab].loc = "coupons" /\ online /\ ~driver.stop
-    /\ stepAlarmed' = FALSE
+    /\ stepAlarms' = 0
     /\ GoPhase("context", driver)
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabVars, lastOutcome, sweepMarks, resweepMarks,
@@ -370,7 +465,7 @@ Spec_DropResetQuiet == Init /\ [][Next_DropResetQuiet]_vars /\ EnvFairness /\ WF
 
 Broken_BounceLoopReceive ==
     /\ DriverIn("clip") /\ Len(clipReplies) > 0 /\ Head(clipReplies) = "signedOut"
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ tabs' = [tabs EXCEPT ![driver.tab].loc = "signin", ![driver.tab].connectTicks = 0]
     /\ inFlightTab' = 0 /\ inFlightSent' = 0 /\ clipReplies' = <<>>
     /\ driver' = [driver EXCEPT !.phase = "poll", !.signInCount = @ + 1]
@@ -381,15 +476,16 @@ Next_BounceLoop == NextOf(ReconcileActions, AlarmActions, HandlerActions, Driver
 Spec_BounceLoop == Init /\ [][Next_BounceLoop]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions \/ Broken_BounceLoopReceive) /\ WF_vars(PopupTimeout)
 
 Broken_AlarmNeverCleared ==
-    /\ DriverIn("clear") /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE /\ driver' = IdleDriver
+    /\ DriverIn("clear") /\ worker' = ResetQuiet /\ stepAlarms' = 0 /\ driver' = IdleDriver
+    /\ audit' = ClearRunAudit(audit)
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
-                   tabIdsReset, retryLocked, tabVars, storageVars, eventVars, metaVars>>
+                   tabIdsReset, retryLocked, tabVars, storageVars, eventVars, kills, faults, stopPressed>>
 
 Next_AlarmNeverCleared == NextOf(ReconcileActions, AlarmActions, HandlerActions, DriverWithout("clear") \/ Broken_AlarmNeverCleared, PopupActions)
 Spec_AlarmNeverCleared == Init /\ [][Next_AlarmNeverCleared]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions) /\ WF_vars(DriverWithout("clear") \/ Broken_AlarmNeverCleared) /\ WF_vars(PopupTimeout)
 
 Broken_NoRefusedSignInProbe ==
-    /\ DriverIn("probe") /\ tabs[driver.tab].loc = "refused" /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ DriverIn("probe") /\ tabs[driver.tab].loc = "refused" /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ audit' = [audit EXCEPT !.sawRefusal = TRUE]
     /\ DecideOutcome("interrupted", driver)
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
@@ -399,7 +495,7 @@ Next_NoRefusedSignIn == NextOf(ReconcileActions, AlarmActions, HandlerActions, D
 Spec_NoRefusedSignIn == Init /\ [][Next_NoRefusedSignIn]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions) /\ WF_vars(DriverWithout("probe") \/ Broken_NoRefusedSignInProbe) /\ WF_vars(PopupTimeout)
 
 Broken_ProbeAnywhere ==
-    /\ DriverIn("probe") /\ tabs[driver.tab].loc = "errorPage" /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ DriverIn("probe") /\ tabs[driver.tab].loc = "errorPage" /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ DecideOutcome("blocked", driver)
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabVars, lastOutcome, sweepMarks, resweepMarks, alarmArmed, eventVars, metaVars>>
@@ -438,10 +534,31 @@ Broken_IgnoreRetryLockClip ==
 Next_IgnoreRetryLock == NextOf(ReconcileActions, AlarmActions, HandlerActions \/ Broken_IgnoreRetryLockClip, DriverActions, PopupActions)
 Spec_IgnoreRetryLock == Init /\ [][Next_IgnoreRetryLock]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions \/ Broken_IgnoreRetryLockClip) /\ WF_vars(DriverActions) /\ WF_vars(PopupTimeout)
 
+Broken_NoRetryLockSettle ==
+    /\ DriverIn("settle") /\ driver.outcome = "blocked" /\ stepAlarms' = 0
+    /\ worker' = ResetQuiet
+    /\ storedRun' = NoStoredRun
+    /\ lastOutcome' = driver.outcome
+    /\ retryLocked' = FALSE
+    /\ sweepMarks' = IF driver.closeFailed THEN sweepMarks \cup {"sweep"} ELSE sweepMarks
+    /\ tabs' = RemarkTabs(tabs, "current", IF driver.closeFailed THEN "sweep" ELSE "retired")
+    /\ popup' = IF popup = "running" THEN "open" ELSE popup
+    /\ audit' = [ClearRunAudit(audit) EXCEPT !.hidRefusal = @ \/ HidesRefusal(driver.outcome),
+                                             !.sawRefusal = FALSE,
+                                             !.stopPersisted = FALSE,
+                                             !.blockedCooldown = @ \/ audit.sawRefusal]
+    /\ driver' = IF ~driver.closeFailed /\ ~HasAnySweep THEN [IdleDriver EXCEPT !.phase = "clear"] ELSE IdleDriver
+    /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount, tabIdsReset,
+                   inFlightTab, inFlightSent, clipReplies, resweepMarks, alarmArmed,
+                   inbox, alarmTick, installWake, otherPresses, kills, faults, stopPressed>>
+
+Next_NoRetryLock == NextOf(ReconcileActions, AlarmActions, HandlerActions, DriverActions \/ Broken_NoRetryLockSettle, PopupActions)
+Spec_NoRetryLock == Init /\ [][Next_NoRetryLock]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions \/ Broken_NoRetryLockSettle) /\ WF_vars(PopupTimeout)
+
 Broken_UnboundedInFlightLaunch ==
     /\ DriverIn("clip") /\ driver.remaining > 0 /\ inFlightSent + Len(clipReplies) = MaxInFlight
     /\ ~driver.stop /\ driver.pendingHalt = "none" /\ inFlightSent < Coupons
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ inFlightTab' = driver.tab /\ inFlightSent' = inFlightSent + 1
     /\ driver' = [driver EXCEPT !.remaining = @ - 1]
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
@@ -451,8 +568,8 @@ Next_UnboundedInFlight == NextOf(ReconcileActions, AlarmActions, HandlerActions,
 Spec_UnboundedInFlight == Init /\ [][Next_UnboundedInFlight]_vars /\ EnvFairness /\ WF_vars(ReconcileActions) /\ WF_vars(AlarmActions) /\ WF_vars(HandlerActions) /\ WF_vars(DriverActions \/ Broken_UnboundedInFlightLaunch) /\ WF_vars(PopupTimeout)
 
 Broken_SkipRemainingList ==
-    /\ DriverIn("list") /\ ReadRequestOutcome(driver.tab) = "none" /\ ~driver.stop /\ unclippedLeft > refusedCount
-    /\ worker' = ResetQuiet /\ stepAlarmed' = FALSE
+    /\ DriverIn("list") /\ ReadRequestOutcome(driver.tab) = "none" /\ ~driver.stop /\ unclippedLeft > 0
+    /\ worker' = ResetQuiet /\ stepAlarms' = 0
     /\ DecideOutcome("nothingToClip", driver)
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabVars, lastOutcome, sweepMarks, resweepMarks, alarmArmed, eventVars, metaVars>>

@@ -14,7 +14,7 @@ CONSTANTS
 ASSUME
     /\ Coupons \in 1..3
     /\ MaxInFlight \in 1..2
-    /\ RefuseLimit \in 2..3
+    /\ RefuseLimit \in 1..3
     /\ MaxKills \in Nat
     /\ MaxFaults \in Nat
     /\ MaxPresses \in 1..2
@@ -22,7 +22,7 @@ ASSUME
     /\ DisabledScenarios \subseteq {
          "UserTabs", "Popup", "Stop", "Freeze", "TabAway",
          "Kroger", "Session", "Lifecycle", "LoadFail",
-         "StorageFail", "PopupTimeout", "MultiPage"
+         "StorageFail", "PopupTimeout", "SpuriousTimeout", "MultiPage"
        }
 
 Tabs == 1..TabSlots
@@ -59,7 +59,7 @@ DriverPhases == {
 ReconcilePhases == {"none", "get", "arm", "query", "remove", "ready"}
 
 AlarmPhases == {
-    "none", "retrySettle", "rescueQuery", "rescueRemove",
+    "none", "rescueQuery", "rescueRemove",
     "sweepQuery", "sweepRemove", "advance", "clear"
 }
 
@@ -89,7 +89,7 @@ IdleWorker == [
     up |-> FALSE,
     reconcilePhase |-> "none",
     alarmPhase |-> "none",
-    skipAlarmSweep |-> FALSE,
+    pendingSettle |-> FALSE,
     sweepSnapshot |-> {},
     quietTicks |-> 0
 ]
@@ -115,19 +115,24 @@ CleanAudit == [
     sawRefusal |-> FALSE,
     hidRefusal |-> FALSE,
     closedUserTab |-> FALSE,
-    rescuedHealthy |-> FALSE
+    rescuedHealthy |-> FALSE,
+    stopDelivered |-> FALSE,
+    stopPersisted |-> FALSE,
+    haltSeen |-> FALSE,
+    refusedSeq |-> 0,
+    blockedCooldown |-> FALSE
 ]
 
 VARIABLES
     browser, extension, online, kroger, session, unclippedLeft, refusedCount,
-    tabIdsReset, retryLocked, stepAlarmed,
+    tabIdsReset, retryLocked, stepAlarms,
     tabs, inFlightTab, inFlightSent, clipReplies,
     storedRun, lastOutcome, sweepMarks, resweepMarks, alarmArmed,
     worker, driver,
     popup, inbox, alarmTick, installWake, otherPresses,
     kills, faults, stopPressed, audit
 
-worldVars == <<browser, extension, online, kroger, session, unclippedLeft, refusedCount, tabIdsReset, retryLocked, stepAlarmed>>
+worldVars == <<browser, extension, online, kroger, session, unclippedLeft, refusedCount, tabIdsReset, retryLocked, stepAlarms>>
 tabVars == <<tabs, inFlightTab, inFlightSent, clipReplies>>
 storageVars == <<storedRun, lastOutcome, sweepMarks, resweepMarks, alarmArmed>>
 eventVars == <<popup, inbox, alarmTick, installWake, otherPresses>>
@@ -144,7 +149,7 @@ TypeOK ==
     /\ refusedCount \in 0..Coupons
     /\ tabIdsReset \in BOOLEAN
     /\ retryLocked \in BOOLEAN
-    /\ stepAlarmed \in BOOLEAN
+    /\ stepAlarms \in 0..2
     /\ DOMAIN tabs = Tabs
     /\ \A t \in Tabs :
          /\ DOMAIN tabs[t] = {"loc", "mark", "owner", "active", "frozen", "connectTicks"}
@@ -166,13 +171,14 @@ TypeOK ==
     /\ sweepMarks \subseteq {"sweep", "sweeping"}
     /\ resweepMarks \subseteq {"resweep", "resweeping"}
     /\ alarmArmed \in BOOLEAN
-    /\ DOMAIN worker = {"up", "reconcilePhase", "alarmPhase", "skipAlarmSweep", "sweepSnapshot", "quietTicks"}
+    /\ DOMAIN worker = {"up", "reconcilePhase", "alarmPhase", "pendingSettle", "sweepSnapshot", "quietTicks"}
     /\ worker.up \in BOOLEAN
     /\ worker.reconcilePhase \in ReconcilePhases
     /\ worker.alarmPhase \in AlarmPhases
-    /\ worker.skipAlarmSweep \in BOOLEAN
+    /\ worker.pendingSettle \in BOOLEAN
     /\ worker.sweepSnapshot \subseteq Tabs
-    /\ worker.quietTicks \in 0..1
+    /\ (worker.reconcilePhase # "remove" /\ worker.alarmPhase \notin {"rescueRemove", "sweepRemove"}) => worker.sweepSnapshot = {}
+    /\ worker.quietTicks \in 0..2
     /\ DOMAIN driver = {
          "phase", "stop", "outcome", "tab", "remaining", "pagesLeft",
          "contextRetried", "cardChanged", "refusedStreak", "pendingHalt",
@@ -201,10 +207,18 @@ TypeOK ==
     /\ kills \in 0..MaxKills
     /\ faults \in 0..MaxFaults
     /\ stopPressed \in BOOLEAN
-    /\ DOMAIN audit = {"sawRefusal", "hidRefusal", "closedUserTab", "rescuedHealthy"}
+    /\ DOMAIN audit = {
+         "sawRefusal", "hidRefusal", "closedUserTab", "rescuedHealthy",
+         "stopDelivered", "stopPersisted", "haltSeen", "refusedSeq", "blockedCooldown"
+       }
     /\ audit.sawRefusal \in BOOLEAN
     /\ audit.hidRefusal \in BOOLEAN
     /\ audit.closedUserTab \in BOOLEAN
     /\ audit.rescuedHealthy \in BOOLEAN
+    /\ audit.stopDelivered \in BOOLEAN
+    /\ audit.stopPersisted \in BOOLEAN
+    /\ audit.haltSeen \in BOOLEAN
+    /\ audit.refusedSeq \in 0..RefuseLimit
+    /\ audit.blockedCooldown \in BOOLEAN
 
 =============================================================================
