@@ -9,7 +9,7 @@ CONSTANTS
     MaxFaults,
     MaxPresses,
     TabSlots,
-    DisabledFaults
+    DisabledScenarios
 
 ASSUME
     /\ Coupons \in 1..3
@@ -19,8 +19,8 @@ ASSUME
     /\ MaxFaults \in Nat
     /\ MaxPresses \in 1..2
     /\ TabSlots \in 3..5
-    /\ DisabledFaults \subseteq {
-         "UserTabs", "Popup", "Freeze", "TabAway",
+    /\ DisabledScenarios \subseteq {
+         "UserTabs", "Popup", "Stop", "Freeze", "TabAway",
          "Kroger", "Session", "Lifecycle", "LoadFail",
          "StorageFail", "PopupTimeout", "MultiPage"
        }
@@ -56,16 +56,30 @@ DriverPhases == {
     "context", "list", "clip", "totals", "decide", "close", "settle", "clear"
 }
 
-ReconcilePhases == {"none", "get", "arm", "writeOff", "query", "remove", "ready"}
+ReconcilePhases == {"none", "get", "arm", "query", "remove", "ready"}
 
 AlarmPhases == {
-    "none", "retrySettle", "writeOff", "deadQuery", "deadRemove",
+    "none", "retrySettle", "rescueQuery", "rescueRemove",
     "sweepQuery", "sweepRemove", "advance", "clear"
 }
 
-EmptyTab == [loc |-> "none", mark |-> "none", owner |-> "none", active |-> FALSE, frozen |-> FALSE]
+EmptyTab == [
+    loc |-> "none",
+    mark |-> "none",
+    owner |-> "none",
+    active |-> FALSE,
+    frozen |-> FALSE,
+    connectTicks |-> 0
+]
 
-NewRunTab == [loc |-> "signin", mark |-> "current", owner |-> "extension", active |-> FALSE, frozen |-> FALSE]
+NewRunTab == [
+    loc |-> "signin",
+    mark |-> "current",
+    owner |-> "extension",
+    active |-> FALSE,
+    frozen |-> FALSE,
+    connectTicks |-> 0
+]
 
 NoStoredRun == [active |-> FALSE, stop |-> FALSE, outcome |-> "none"]
 
@@ -98,30 +112,26 @@ IdleDriver == [
 EmptyInbox == [hello |-> FALSE, clip |-> 0, stop |-> FALSE]
 
 CleanAudit == [
-    clipsPressed |-> FALSE,
     sawRefusal |-> FALSE,
     hidRefusal |-> FALSE,
     closedUserTab |-> FALSE,
-    clipAfterStop |-> FALSE,
-    startedWhileLocked |-> FALSE,
-    staleDeadOnOpen |-> FALSE,
-    answeredUnrecorded |-> FALSE,
     rescuedHealthy |-> FALSE
 ]
 
 VARIABLES
-    browser, extension, online, kroger, session, unclippedLeft, tabIdsReset, retryLocked,
+    browser, extension, online, kroger, session, unclippedLeft, refusedCount,
+    tabIdsReset, retryLocked, stepAlarmed,
     tabs, inFlightTab, inFlightSent, clipReplies,
     storedRun, lastOutcome, sweepMarks, resweepMarks, alarmArmed,
     worker, driver,
     popup, inbox, alarmTick, installWake, otherPresses,
-    kills, faults, audit
+    kills, faults, stopPressed, audit
 
-worldVars == <<browser, extension, online, kroger, session, unclippedLeft, tabIdsReset, retryLocked>>
+worldVars == <<browser, extension, online, kroger, session, unclippedLeft, refusedCount, tabIdsReset, retryLocked, stepAlarmed>>
 tabVars == <<tabs, inFlightTab, inFlightSent, clipReplies>>
 storageVars == <<storedRun, lastOutcome, sweepMarks, resweepMarks, alarmArmed>>
 eventVars == <<popup, inbox, alarmTick, installWake, otherPresses>>
-metaVars == <<kills, faults, audit>>
+metaVars == <<kills, faults, stopPressed, audit>>
 vars == <<worldVars, tabVars, storageVars, worker, driver, eventVars, metaVars>>
 
 TypeOK ==
@@ -131,18 +141,24 @@ TypeOK ==
     /\ kroger \in KrogerStates
     /\ session \in {"in", "lapsed", "out"}
     /\ unclippedLeft \in 0..Coupons
+    /\ refusedCount \in 0..Coupons
     /\ tabIdsReset \in BOOLEAN
     /\ retryLocked \in BOOLEAN
+    /\ stepAlarmed \in BOOLEAN
+    /\ DOMAIN tabs = Tabs
     /\ \A t \in Tabs :
+         /\ DOMAIN tabs[t] = {"loc", "mark", "owner", "active", "frozen", "connectTicks"}
          /\ tabs[t].loc \in TabLocations
          /\ tabs[t].mark \in MarkBuckets
          /\ tabs[t].owner \in {"none", "extension", "user"}
          /\ tabs[t].active \in BOOLEAN
          /\ tabs[t].frozen \in BOOLEAN
+         /\ tabs[t].connectTicks \in 0..1
     /\ inFlightTab \in Tabs \cup {0}
-    /\ inFlightSent \in 0..(MaxInFlight + 1)
+    /\ inFlightSent \in 0..Coupons
     /\ clipReplies \in Seq(ClipReplies)
-    /\ Len(clipReplies) <= MaxInFlight
+    /\ Len(clipReplies) <= Coupons
+    /\ DOMAIN storedRun = {"active", "stop", "outcome"}
     /\ storedRun.active \in BOOLEAN
     /\ storedRun.stop \in BOOLEAN
     /\ storedRun.outcome \in Outcomes \cup {"none"}
@@ -150,13 +166,19 @@ TypeOK ==
     /\ sweepMarks \subseteq {"sweep", "sweeping"}
     /\ resweepMarks \subseteq {"resweep", "resweeping"}
     /\ alarmArmed \in BOOLEAN
+    /\ DOMAIN worker = {"up", "reconcilePhase", "alarmPhase", "skipAlarmSweep", "sweepSnapshot", "quietTicks"}
     /\ worker.up \in BOOLEAN
     /\ worker.reconcilePhase \in ReconcilePhases
     /\ worker.alarmPhase \in AlarmPhases
     /\ worker.skipAlarmSweep \in BOOLEAN
     /\ worker.sweepSnapshot \subseteq Tabs
     /\ worker.quietTicks \in 0..1
-    /\ driver.phase \in DriverPhases \cup {"none", "crashed", "dead"}
+    /\ DOMAIN driver = {
+         "phase", "stop", "outcome", "tab", "remaining", "pagesLeft",
+         "contextRetried", "cardChanged", "refusedStreak", "pendingHalt",
+         "signInCount", "closeFailed"
+       }
+    /\ driver.phase \in DriverPhases \cup {"none", "crashed"}
     /\ driver.stop \in BOOLEAN
     /\ driver.outcome \in Outcomes \cup {"none"}
     /\ driver.tab \in Tabs \cup {0}
@@ -168,7 +190,8 @@ TypeOK ==
     /\ driver.pendingHalt \in Outcomes \cup {"none"}
     /\ driver.signInCount \in 0..2
     /\ driver.closeFailed \in BOOLEAN
-    /\ popup \in {"closed", "hello", "open", "clip", "stop", "noAnswer"}
+    /\ popup \in {"closed", "hello", "open", "clip", "running", "stop", "noAnswer"}
+    /\ DOMAIN inbox = {"hello", "clip", "stop"}
     /\ inbox.hello \in BOOLEAN
     /\ inbox.clip \in 0..2
     /\ inbox.stop \in BOOLEAN
@@ -177,14 +200,11 @@ TypeOK ==
     /\ otherPresses \in 0..MaxPresses
     /\ kills \in 0..MaxKills
     /\ faults \in 0..MaxFaults
-    /\ audit.clipsPressed \in BOOLEAN
+    /\ stopPressed \in BOOLEAN
+    /\ DOMAIN audit = {"sawRefusal", "hidRefusal", "closedUserTab", "rescuedHealthy"}
     /\ audit.sawRefusal \in BOOLEAN
     /\ audit.hidRefusal \in BOOLEAN
     /\ audit.closedUserTab \in BOOLEAN
-    /\ audit.clipAfterStop \in BOOLEAN
-    /\ audit.startedWhileLocked \in BOOLEAN
-    /\ audit.staleDeadOnOpen \in BOOLEAN
-    /\ audit.answeredUnrecorded \in BOOLEAN
     /\ audit.rescuedHealthy \in BOOLEAN
 
 =============================================================================
