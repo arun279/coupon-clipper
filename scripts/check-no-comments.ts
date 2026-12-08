@@ -5,7 +5,7 @@ import { TokenType, tokenize } from "@csstools/css-tokenizer";
 import { parseSync } from "oxc-parser";
 import { type DefaultTreeAdapterTypes, parse as parseHtml } from "parse5";
 import { CST, Lexer } from "yaml";
-import { cfgComments, tlaComments } from "./tla-comments.ts";
+import { cfgComments, lineComments, rcComments, tlaComments } from "./comment-counters.ts";
 
 type CountComments = (source: string, path: string) => number;
 
@@ -79,7 +79,8 @@ const counters: Record<string, CountComments> = {
   },
   ".tla": tlaComments,
   ".cfg": cfgComments,
-  ".gitignore": (source) => source.split("\n").filter((line) => line.startsWith("#")).length,
+  ".gitignore": lineComments,
+  ".shellcheckrc": rcComments,
 };
 
 const markdown = new Set([".md", ".mdx", ".markdown"]);

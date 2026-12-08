@@ -18,3 +18,9 @@ export const tlaComments = (source: string): number => {
   ).length;
   return outside + cfgComments(source.slice(start, close));
 };
+
+export const lineComments = (source: string): number =>
+  source.split("\n").filter((line) => line.startsWith("#")).length;
+
+export const rcComments = (source: string): number =>
+  source.split("\n").filter((line) => line.includes("#")).length;

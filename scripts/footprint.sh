@@ -1,25 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
-base=${1:-HEAD~1}
-head=${2:-HEAD}
+head=$(git rev-parse --verify "${2:-HEAD}^{commit}")
+base=$(git rev-parse -q --verify "${1:-HEAD~1}^{commit}" || true)
+if [[ -n $base ]]; then
+  base=$(git merge-base "$base" "$head" || true)
+fi
 trees=$(mktemp -d)
 trap 'rm -rf "$trees"' EXIT
 
-exists() {
-  git rev-parse -q --verify "$1^{commit}" >/dev/null
-}
-
-if exists "$base" && exists "$head"; then
-  base=$(git merge-base "$base" "$head")
-fi
-
 extract() {
-  local tree=$trees/$2
-  mkdir "$tree"
-  if exists "$1"; then
-    git archive "$1" | tar -x -C "$tree"
+  mkdir "$trees/$2"
+  if [[ -n $1 ]]; then
+    git archive "$1" | tar -x -C "$trees/$2"
   fi
-  echo "$tree"
 }
 
 lines() {
@@ -38,18 +31,21 @@ scores() {
   fi
 }
 
-base_tree=$(extract "$base" base)
-head_tree=$(extract "$head" head)
-base_scores=$(scores "$base_tree")
-head_scores=$(scores "$head_tree")
-base_lines=$(lines "$base_tree")
-head_lines=$(lines "$head_tree")
+extract "$base" base
+extract "$head" head
+base_scores=$(scores "$trees/base")
+head_scores=$(scores "$trees/head")
+base_lines=$(lines "$trees/base")
+head_lines=$(lines "$trees/head")
+head_label=$(git rev-parse --short "$head")
+base_label=nothing
 diff_stat=""
-if exists "$base"; then
+if [[ -n $base ]]; then
+  base_label=$(git rev-parse --short "$base")
   diff_stat=$(git diff --shortstat "$base" "$head")
 fi
 
-echo "Footprint of $(git rev-parse --short "$head") against $(git rev-parse --short "$base" 2>/dev/null || echo "nothing")"
+echo "Footprint of $head_label against $base_label"
 echo
 echo "### Maintainability (FTA score, lower is better)"
 echo

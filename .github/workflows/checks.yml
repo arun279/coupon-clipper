@@ -19,7 +19,7 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup
         with:
-          tools: shfmt actionlint zizmor
+          tools: shfmt shellcheck actionlint zizmor
       - run: pnpm check
       - run: pnpm fuzz
 

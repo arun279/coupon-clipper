@@ -1,5 +1,6 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { cfgComments, tlaComments } from "../scripts/tla-comments.ts";
+import { cfgComments, lineComments, rcComments, tlaComments } from "../scripts/comment-counters.ts";
 
 const module = (body: string) => `---- MODULE Clipper ----\nEXTENDS Naturals\n${body}\n====\n`;
 
@@ -67,5 +68,31 @@ describe("cfgComments", () => {
     ["two comments", "(* a *)\nINIT Init \\* b\n", 2],
   ])("finds %s", (_, source, count) => {
     expect(cfgComments(source)).toBe(count);
+  });
+});
+
+const lineArb = fc.string({ unit: fc.constantFrom("a", "=", " ", "#", "*", "\\") });
+
+describe("lineComments", () => {
+  it("counts the lines that start with #", () => {
+    fc.assert(
+      fc.property(fc.array(lineArb), (lines) => {
+        expect(lineComments(lines.join("\n"))).toBe(lines.filter((line) => line[0] === "#").length);
+      }),
+    );
+    expect(lineComments("dist\n#x\n a#\n\\#y")).toBe(1);
+  });
+});
+
+describe("rcComments", () => {
+  it("counts the lines that hold a # anywhere", () => {
+    fc.assert(
+      fc.property(fc.array(lineArb), (lines) => {
+        expect(rcComments(lines.join("\n"))).toBe(
+          lines.filter((line) => [...line].some((character) => character === "#")).length,
+        );
+      }),
+    );
+    expect(rcComments("enable=all\ndisable=SC2250 # why\n  # x")).toBe(2);
   });
 });
