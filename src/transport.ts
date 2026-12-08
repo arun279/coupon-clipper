@@ -6,7 +6,7 @@ export type PageResult =
   | { tag: "reply"; status: number; contentType: string; retryAfter: string | null; body: string }
   | { tag: "signedOut" | "offOrigin" | "refused" | "tooLarge" | "timeout" | "network" };
 
-type FailureCause = "tabGone" | "frozenOrTimedOut" | "network" | "badShape" | "offPage";
+export type FailureCause = "tabGone" | "frozenOrTimedOut" | "network" | "badShape" | "offPage";
 
 export type Exchange =
   | { kind: "reply"; reply: Reply }

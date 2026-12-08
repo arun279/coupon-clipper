@@ -37,7 +37,12 @@ export type ListReply =
 
 export type TotalsReply = { kind: "totals"; totals: Totals } | Halt;
 
-export type ClipReply = { kind: "clipped" | "alreadyClipped" | "refused" | "cardFull" } | Halt;
+export type ClipReply =
+  | { kind: "clipped" }
+  | { kind: "alreadyClipped" }
+  | { kind: "refused" }
+  | { kind: "cardFull" }
+  | Halt;
 
 const BLOCKED_WAIT_MS = 30 * 60 * 1000;
 export const LONGEST_WAIT_MS = 24 * 60 * 60 * 1000;

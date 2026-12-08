@@ -16,7 +16,7 @@ export const OUTCOMES = [
   "interrupted",
 ] as const;
 
-type Outcome = (typeof OUTCOMES)[number];
+export type Outcome = (typeof OUTCOMES)[number];
 
 export interface Progress {
   readonly total: number;
@@ -54,7 +54,7 @@ export interface Badge {
 }
 
 const MAX_SWEEP = 8;
-const MAX_COUNT = 9999;
+export const MAX_COUNT = 9999;
 
 const empty: Stored = { schema: 1, run: null, last: null, sweep: [] };
 
