@@ -43,17 +43,37 @@ export const resultArb: fc.Arbitrary<Result> = fc
     seen,
   }));
 
-export const runArb: fc.Arbitrary<Run> = fc.record({
-  mark: markArb,
-  startedAt: time,
-  stop: fc.boolean(),
-  outcome: fc.option(resultArb),
-  progress: fc.option(progressArb),
-});
+export const runArb: fc.Arbitrary<Run> = fc
+  .tuple(
+    markArb,
+    time,
+    fc.option(fc.integer({ min: 0, max: 600_000 })),
+    fc.boolean(),
+    fc.option(resultArb),
+    fc.option(progressArb),
+  )
+  .map(([mark, startedAt, delta, stop, outcome, progress]) => ({
+    mark,
+    startedAt,
+    clipAt: delta === null ? null : Math.min(Number.MAX_SAFE_INTEGER, startedAt + delta),
+    stop,
+    outcome,
+    progress,
+  }));
 
-export const storedArb: fc.Arbitrary<Stored> = fc.record({
-  schema: fc.constant(1 as const),
-  run: fc.option(runArb),
-  last: fc.option(resultArb),
-  sweep: fc.uniqueArray(markArb, { maxLength: 8 }),
-});
+const sweepBucketsArb = fc.uniqueArray(markArb, { maxLength: 8 }).chain((marks) =>
+  fc.integer({ min: 0, max: marks.length }).map((split) => ({
+    sweep: marks.slice(0, split),
+    resweep: marks.slice(split),
+  })),
+);
+
+export const storedArb: fc.Arbitrary<Stored> = fc
+  .tuple(fc.option(runArb), fc.option(resultArb), sweepBucketsArb)
+  .map(([run, last, buckets]) => ({
+    schema: 1 as const,
+    run,
+    last,
+    sweep: buckets.sweep,
+    resweep: buckets.resweep,
+  }));

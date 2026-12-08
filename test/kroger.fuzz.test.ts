@@ -104,7 +104,7 @@ describe("every reply boundary", () => {
       [readContext, ["context", "noContext"]],
       [readList, ["page"]],
       [readTotals, ["totals"]],
-      [classifyClip, ["clipped", "alreadyClipped", "refused", "cardFull"]],
+      [classifyClip, ["clipped", "alreadyClipped", "unavailable", "refused", "cardFull"]],
     ] as const;
     fc.assert(
       fc.property(anyReply, (reply) => {

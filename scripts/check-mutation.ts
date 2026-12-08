@@ -6,8 +6,6 @@ const REPORT = "reports/mutation/mutation.json";
 
 const minimumScore = new Map([
   ["src/kroger.ts", 90],
-  ["src/requests.ts", 90],
-  ["src/select.ts", 90],
   ["src/marks.ts", 90],
   ["src/shape.ts", 90],
   ["src/state.ts", 90],

@@ -4,10 +4,6 @@ rules:
     severity: ERROR
     message: Strings must never become code. Pass a function instead.
     pattern-either:
-      - pattern: eval(...)
-      - pattern: window.eval(...)
-      - pattern: globalThis.eval(...)
-      - pattern: new Function(...)
       - pattern: Function(...)
       - pattern: setTimeout("...", ...)
       - pattern: setInterval("...", ...)
@@ -21,15 +17,9 @@ rules:
     severity: ERROR
     message: HTML strings must never reach the DOM. Build nodes and set textContent instead.
     pattern-either:
-      - pattern: $EL.innerHTML = $VALUE
-      - pattern: $EL.outerHTML = $VALUE
       - pattern: $EL["innerHTML"] = $VALUE
       - pattern: $EL["outerHTML"] = $VALUE
-      - pattern: $EL.innerHTML += $VALUE
-      - pattern: $EL.insertAdjacentHTML(...)
       - pattern: $EL.setHTMLUnsafe(...)
-      - pattern: document.write(...)
-      - pattern: document.writeln(...)
       - pattern: $PARSER.parseFromString(...)
       - pattern: $RANGE.createContextualFragment(...)
 

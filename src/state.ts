@@ -36,9 +36,15 @@ export interface Result extends Progress {
 export interface Run {
   readonly mark: string;
   readonly startedAt: number;
+  readonly clipAt: number | null;
   readonly stop: boolean;
   readonly outcome: Result | null;
   readonly progress: Progress | null;
+}
+
+export interface Sweep {
+  readonly pending: readonly string[];
+  readonly ready: readonly string[];
 }
 
 export interface Stored {
@@ -46,6 +52,7 @@ export interface Stored {
   readonly run: Run | null;
   readonly last: Result | null;
   readonly sweep: readonly string[];
+  readonly resweep: readonly string[];
 }
 
 export interface Badge {
@@ -56,7 +63,7 @@ export interface Badge {
 const MAX_SWEEP = 8;
 const MAX_COUNT = 9999;
 
-const empty: Stored = { schema: 1, run: null, last: null, sweep: [] };
+const empty: Stored = { schema: 1, run: null, last: null, sweep: [], resweep: [] };
 
 const isCount = (value: unknown): value is number => isWhole(value) && value <= MAX_COUNT;
 
@@ -112,36 +119,79 @@ const readResult = (raw: unknown): Result | undefined => {
 const readRun = (raw: unknown): Run | undefined => {
   const mark = at(raw, "mark");
   const startedAt = at(raw, "startedAt");
+  const clipAt = orNull(at(raw, "clipAt"), (value) => (isWhole(value) ? value : undefined));
   const stop = at(raw, "stop");
   const outcome = orNull(at(raw, "outcome"), readResult);
   const progress = orNull(at(raw, "progress"), readProgress);
   if (
     !isMark(mark) ||
     !isWhole(startedAt) ||
+    clipAt === undefined ||
+    (clipAt !== null && clipAt < startedAt) ||
     typeof stop !== "boolean" ||
     outcome === undefined ||
     progress === undefined
   ) {
     return undefined;
   }
-  return { mark, startedAt, stop, outcome, progress };
+  return { mark, startedAt, clipAt, stop, outcome, progress };
 };
 
-export const withSweep = (sweep: readonly string[], mark: string): readonly string[] =>
-  [...sweep.filter((kept) => kept !== mark), mark].slice(-MAX_SWEEP);
+const uniqueMarks = (marks: readonly unknown[]): string[] => {
+  const kept: string[] = [];
+  for (const mark of marks.toReversed()) {
+    if (isMark(mark) && !kept.includes(mark)) {
+      kept.unshift(mark);
+    }
+  }
+  return kept;
+};
+
+const boundSweep = (pending: readonly unknown[], ready: readonly unknown[]): Sweep => {
+  const cleanPending = uniqueMarks(pending).slice(-MAX_SWEEP);
+  const room = MAX_SWEEP - cleanPending.length;
+  const cleanReady =
+    room > 0
+      ? uniqueMarks(ready)
+          .filter((mark) => !cleanPending.includes(mark))
+          .slice(-room)
+      : [];
+  return { pending: cleanPending, ready: cleanReady };
+};
+
+export const withSweep = (
+  sweep: readonly string[],
+  resweep: readonly string[],
+  mark: string,
+): Sweep => boundSweep([...sweep, mark], resweep);
+
+export const advanceSweep = (
+  sweep: readonly string[],
+  resweep: readonly string[],
+  sweptPending: readonly string[],
+  sweptReady: readonly string[],
+): Sweep => {
+  const remainingPending = sweep.filter((mark) => !sweptPending.includes(mark));
+  const promoted = sweep.filter((mark) => sweptPending.includes(mark));
+  const remainingReady = resweep.filter((mark) => !sweptReady.includes(mark));
+  return boundSweep(remainingPending, [...remainingReady, ...promoted]);
+};
 
 export const parseState = (raw: unknown): Stored => {
   if (!isObject(raw) || raw.schema !== 1) {
     return empty;
   }
   const run = readRun(raw.run);
-  const listed: unknown[] = Array.isArray(raw.sweep) ? raw.sweep : [];
-  const marks = [...listed, run === undefined ? at(raw.run, "mark") : undefined].filter(isMark);
+  const rawSweep: unknown[] = Array.isArray(raw.sweep) ? raw.sweep : [];
+  const rawResweep: unknown[] = Array.isArray(raw.resweep) ? raw.resweep : [];
+  const orphan = run === undefined ? at(raw.run, "mark") : undefined;
+  const bounded = boundSweep([...rawSweep, orphan], rawResweep);
   return {
     schema: 1,
     run: run ?? null,
     last: readResult(raw.last) ?? null,
-    sweep: marks.reduce(withSweep, []),
+    sweep: bounded.pending,
+    resweep: bounded.ready,
   };
 };
 

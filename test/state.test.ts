@@ -2,6 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { isMark } from "../src/marks.ts";
 import {
+  advanceSweep,
   badge,
   type Progress,
   parseState,
@@ -14,7 +15,7 @@ import { LOCK_LIMIT_MS, markArb, progressArb, resultArb, runArb, storedArb } fro
 
 const viaStorage = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
-const absent: Stored = { schema: 1, run: null, last: null, sweep: [] };
+const absent: Stored = { schema: 1, run: null, last: null, sweep: [], resweep: [] };
 
 const countWrong = [undefined, null, -1, -0, 1.5, 10_000, Number.NaN, Infinity, "1", true, {}];
 const timeWrong = [undefined, null, -1, -0, 1.5, 2 ** 53, Number.NaN, Infinity, "1", true, {}];
@@ -39,6 +40,7 @@ const resultWrong = {
 const runWrong = {
   mark: [undefined, null, "", "cc-x", `cc-${"0".repeat(36)}`, 1, {}],
   startedAt: timeWrong,
+  clipAt: timeWrong.filter((value) => value !== null),
   stop: flagWrong,
 };
 
@@ -56,6 +58,10 @@ const resultContradictions: Edit<Result>[] = [
   (result) => ({ ...result, outcome: "blocked", retryAt: result.endedAt + LOCK_LIMIT_MS + 1 }),
 ];
 
+const runContradictions: Edit<Run>[] = [
+  (run) => ({ ...run, startedAt: Math.max(1, run.startedAt), clipAt: 0 }),
+];
+
 const edits = <T>(wrong: Record<string, readonly unknown[]>, contradictions: Edit<T>[]) =>
   fc.constantFrom<Edit<T>>(
     ...Object.entries(wrong).flatMap(([key, values]) =>
@@ -64,7 +70,7 @@ const edits = <T>(wrong: Record<string, readonly unknown[]>, contradictions: Edi
     ...contradictions,
   );
 
-type Part = "run" | "last" | "sweep";
+type Part = "run" | "last" | "sweep" | "resweep";
 type Damage = (state: Stored) => [Part, unknown][];
 
 const damageArb = fc.oneof(
@@ -73,7 +79,7 @@ const damageArb = fc.oneof(
       (state) =>
         state.last ? [["last", edit(state.last)]] : [],
   ),
-  edits<Run>(runWrong, []).map(
+  edits<Run>(runWrong, runContradictions).map(
     (edit): Damage =>
       (state) =>
         state.run ? [["run", edit(state.run)]] : [],
@@ -90,7 +96,7 @@ const damageArb = fc.oneof(
   ),
   fc
     .tuple(
-      fc.constantFrom<Part>("run", "last", "sweep"),
+      fc.constantFrom<Part>("run", "last", "sweep", "resweep"),
       fc.oneof(fc.string(), fc.double(), fc.boolean(), fc.constant(null)),
     )
     .map(
@@ -110,6 +116,7 @@ const known = new Set([
   "run",
   "last",
   "sweep",
+  "resweep",
 ]);
 
 const extrasArb = fc.dictionary(
@@ -129,6 +136,28 @@ const withExtras = (state: Stored, extras: Record<string, unknown>) => ({
     outcome: state.run.outcome && { ...extras, ...state.run.outcome },
   },
 });
+
+const dedupeNewest = (values: readonly unknown[]): string[] => {
+  const kept: string[] = [];
+  for (const value of values.toReversed()) {
+    if (isMark(value) && !kept.includes(value)) {
+      kept.unshift(value);
+    }
+  }
+  return kept;
+};
+
+const expectedBuckets = (pending: readonly unknown[], ready: readonly unknown[]) => {
+  const sweep = dedupeNewest(pending).slice(-8);
+  const room = 8 - sweep.length;
+  const resweep =
+    room > 0
+      ? dedupeNewest(ready)
+          .filter((mark) => !sweep.includes(mark))
+          .slice(-room)
+      : [];
+  return { sweep, resweep };
+};
 
 describe("parseState", () => {
   it("reads back every state it can write, ignoring keys it does not know at any depth", () => {
@@ -161,14 +190,19 @@ describe("parseState", () => {
       run: {
         mark: `cc-${"0".repeat(8)}-0000-4000-8000-${"0".repeat(12)}`,
         startedAt: Number.MAX_SAFE_INTEGER,
+        clipAt: Number.MAX_SAFE_INTEGER,
         stop: false,
         outcome: result,
         progress: most,
       },
       last: result,
       sweep: Array.from(
-        { length: 8 },
+        { length: 4 },
         (_, index) => `cc-${String(index).repeat(8)}-0000-4000-8000-${"0".repeat(12)}`,
+      ),
+      resweep: Array.from(
+        { length: 4 },
+        (_, index) => `cc-${String(index + 4).repeat(8)}-0000-4000-8000-${"0".repeat(12)}`,
       ),
     };
     expect(parseState(largest)).toEqual(largest);
@@ -195,7 +229,7 @@ describe("parseState", () => {
     );
   });
 
-  it("drops exactly the damaged parts, keeps an unreadable run's mark for the sweep, and reads back what it keeps", () => {
+  it("drops damaged parts, preserves an unreadable run's mark in sweep, and stays idempotent", () => {
     fc.assert(
       fc.property(
         storedArb,
@@ -205,13 +239,18 @@ describe("parseState", () => {
             damages.flatMap((damage) => damage(state)),
           );
           const parsed = parseState({ ...state, ...damaged });
-          const sweep = "sweep" in damaged ? [] : state.sweep;
+          const baseSweep = "sweep" in damaged ? [] : state.sweep;
+          const baseResweep = "resweep" in damaged ? [] : state.resweep;
           const orphan = markOf(damaged.run);
+          const buckets = expectedBuckets(
+            isMark(orphan) ? [...baseSweep, orphan] : baseSweep,
+            baseResweep,
+          );
           expect(parsed).toEqual({
             schema: 1,
             run: "run" in damaged ? null : state.run,
             last: "last" in damaged ? null : state.last,
-            sweep: isMark(orphan) ? withSweep(sweep, orphan) : sweep,
+            ...buckets,
           });
           expect(parseState(viaStorage(parsed))).toEqual(parsed);
         },
@@ -219,65 +258,74 @@ describe("parseState", () => {
     );
   });
 
-  it("keeps the newest eight distinct marks, each where it was last written", () => {
+  it("keeps at most eight distinct valid marks across sweep and resweep, prioritizing fresh sweep marks", () => {
     fc.assert(
       fc.property(
         fc
           .uniqueArray(markArb, { minLength: 1, maxLength: 12 })
-          .chain((pool) => fc.array(fc.oneof(fc.constantFrom(...pool), fc.string(), fc.integer()))),
-        (sweep) => {
-          const newest: unknown[] = [];
-          for (const value of sweep.toReversed()) {
-            if (isMark(value) && !newest.includes(value) && newest.length < 8) {
-              newest.unshift(value);
-            }
-          }
-          expect(parseState({ ...absent, sweep }).sweep).toEqual(newest);
+          .chain((pool) =>
+            fc.tuple(
+              fc.array(fc.oneof(fc.constantFrom(...pool), fc.string(), fc.integer())),
+              fc.array(fc.oneof(fc.constantFrom(...pool), fc.string(), fc.integer())),
+            ),
+          ),
+        ([rawSweep, rawResweep]) => {
+          const parsed = parseState({ ...absent, sweep: rawSweep, resweep: rawResweep });
+          const all = [...parsed.sweep, ...parsed.resweep];
+          expect(all.length).toBeLessThanOrEqual(8);
+          expect(new Set(all).size).toBe(all.length);
+          expect(all.every(isMark)).toBe(true);
+          expect(parsed.sweep).toEqual(dedupeNewest(rawSweep).slice(-8));
         },
       ),
     );
   });
 });
 
-describe("withSweep", () => {
-  it("moves a known mark to the end and keeps the others in order", () => {
+describe("sweep lifecycle", () => {
+  it("withSweep queues a mark into pending sweep, deduplicates from resweep, and caps total at eight", () => {
     fc.assert(
       fc.property(
-        fc
-          .uniqueArray(markArb, { minLength: 1, maxLength: 8 })
-          .chain((sweep) => fc.tuple(fc.constant(sweep), fc.constantFrom(...sweep))),
-        ([sweep, mark]) => {
-          expect(withSweep(sweep, mark)).toEqual([...sweep.filter((kept) => kept !== mark), mark]);
+        fc.uniqueArray(markArb, { minLength: 1, maxLength: 10 }),
+        fc.integer({ min: 0, max: 9 }),
+        (marks, splitRaw) => {
+          const [mark = "", ...rest] = marks;
+          const split = Math.min(splitRaw, rest.length);
+          const pending = rest.slice(0, split);
+          const ready = rest.slice(split);
+          const next = withSweep(pending, ready, mark);
+          expect(next.pending.at(-1)).toBe(mark);
+          expect(next.ready).not.toContain(mark);
+          expect(next.pending.length + next.ready.length).toBeLessThanOrEqual(8);
+          const unique = new Set([...next.pending, ...next.ready]);
+          expect(unique.size).toBe(next.pending.length + next.ready.length);
         },
       ),
     );
   });
 
-  it("adds a new mark at the end and forgets only the oldest when eight are kept", () => {
+  it("advanceSweep promotes swept pending marks to resweep, retires swept resweep marks, and preserves newly added marks", () => {
     fc.assert(
-      fc.property(fc.uniqueArray(markArb, { maxLength: 9 }), (marks) => {
-        const [mark = "", ...sweep] = marks;
-        fc.pre(marks.length > 0);
-        expect(withSweep(sweep, mark)).toEqual([
-          ...(sweep.length < 8 ? sweep : sweep.slice(1)),
-          mark,
-        ]);
+      fc.property(fc.uniqueArray(markArb, { minLength: 3, maxLength: 8 }), (marks) => {
+        const [oldReady = "", sweptPending = "", addedLater = "", ...extra] = marks;
+        const next = advanceSweep(
+          [sweptPending, addedLater],
+          [oldReady, ...extra],
+          [sweptPending],
+          [oldReady],
+        );
+        expect(next.pending).toEqual([addedLater]);
+        expect(next.ready).toContain(sweptPending);
+        expect(next.ready).not.toContain(oldReady);
+        for (const untouched of extra) {
+          expect(next.ready).toContain(untouched);
+        }
       }),
     );
   });
 });
 
 describe("badge", () => {
-  const problem = [
-    "needsSignIn",
-    "blocked",
-    "tabClosed",
-    "outdated",
-    "failing",
-    "noContext",
-    "interrupted",
-  ];
-
   it("counts coupons left while clipping, gray once stopping, whatever the last result was", () => {
     fc.assert(
       fc.property(runArb, progressArb, fc.option(resultArb), (run, progress, last) => {
@@ -299,22 +347,35 @@ describe("badge", () => {
     );
   });
 
-  it("shows an unseen result until a popup opens", () => {
-    fc.assert(
-      fc.property(resultArb, (last) => {
-        const shown = badge({ ...absent, last: { ...last, seen: false } });
-        if (last.outcome === "done" || last.outcome === "nothingToClip") {
-          expect(shown).toEqual({ text: "✓", color: "#0A6B3B" });
-        } else if (last.outcome === "cardFull") {
-          expect(shown).toEqual({ text: "Full", color: "#13251B" });
-        } else if (problem.includes(last.outcome)) {
-          expect(shown).toEqual({ text: "!", color: "#B3261E" });
-        } else {
-          expect(shown.text).toBe("");
-        }
-        expect(badge({ ...absent, last: { ...last, seen: true } }).text).toBe("");
-      }),
-    );
+  it.each([
+    ["done", "✓", "#0A6B3B"],
+    ["nothingToClip", "✓", "#0A6B3B"],
+    ["cardFull", "Full", "#13251B"],
+    ["stopped", "", "#48584E"],
+    ["needsSignIn", "!", "#B3261E"],
+    ["blocked", "!", "#B3261E"],
+    ["tabClosed", "!", "#B3261E"],
+    ["outdated", "!", "#B3261E"],
+    ["failing", "!", "#B3261E"],
+    ["noContext", "!", "#B3261E"],
+    ["interrupted", "!", "#B3261E"],
+  ] as const)("shows %s badge when unseen and clears it once seen", (outcome, text, color) => {
+    const base: Result = {
+      outcome,
+      total: 10,
+      done: 4,
+      clipped: 4,
+      cardTotal: null,
+      boostSkipped: 0,
+      endedAt: 1000,
+      retryAt: null,
+      seen: false,
+    };
+    expect(badge({ ...absent, last: base })).toEqual({ text, color });
+    expect(badge({ ...absent, last: { ...base, seen: true } }).text).toBe("");
+  });
+
+  it("shows no badge when idle with no result", () => {
     expect(badge(absent).text).toBe("");
   });
 

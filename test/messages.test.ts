@@ -21,6 +21,21 @@ const nearMisses = fc.oneof(
   ),
 );
 
+const isValidShape = (value: unknown): boolean => {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const keys = Object.keys(value);
+  if (keys.length === 1 && keys[0] === "type" && "type" in value) {
+    return value.type === "hello" || value.type === "stop";
+  }
+  if (keys.length === 2 && "type" in value && "windowId" in value && value.type === "clip") {
+    const id = value.windowId;
+    return typeof id === "number" && Number.isSafeInteger(id) && id >= 0 && !Object.is(id, -0);
+  }
+  return false;
+};
+
 describe("parseMessage", () => {
   it("accepts the three messages the popup sends", () => {
     fc.assert(
@@ -53,12 +68,22 @@ describe("parseMessage", () => {
     );
   });
 
-  it("returns nothing, or exactly what it was sent", () => {
+  it("accepts near-misses if and only if they match a valid message, unchanged", () => {
+    let accepted = 0;
+    let rejected = 0;
     fc.assert(
       fc.property(nearMisses, (payload) => {
         const message = parseMessage(payload);
-        expect(message === undefined ? payload : message).toStrictEqual(payload);
+        if (isValidShape(payload)) {
+          accepted += 1;
+          expect(message).toStrictEqual(payload);
+        } else {
+          rejected += 1;
+          expect(message).toBeUndefined();
+        }
       }),
     );
+    expect(accepted).toBeGreaterThan(0);
+    expect(rejected).toBeGreaterThan(100);
   });
 });
