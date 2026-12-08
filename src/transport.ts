@@ -1,6 +1,6 @@
 import type { Reply } from "./kroger.ts";
 import type { Request } from "./requests.ts";
-import { at } from "./shape.ts";
+import { at, isWhole } from "./shape.ts";
 
 export type PageResult =
   | { tag: "reply"; status: number; contentType: string; retryAfter: string | null; body: string }
@@ -91,8 +91,6 @@ const failed = (cause: FailureCause): Exchange => ({ kind: "failed", cause });
 const pageFailures = new Map<unknown, Exchange>([
   ["signedOut", { kind: "signedOut" }],
   ["offOrigin", failed("offPage")],
-  ["refused", failed("badShape")],
-  ["tooLarge", failed("badShape")],
   ["timeout", failed("frozenOrTimedOut")],
   ["network", failed("network")],
 ]);
@@ -103,8 +101,7 @@ const toReply = (result: unknown): Reply | undefined => {
   const retryAfter = at(result, "retryAfter");
   const body = at(result, "body");
   if (
-    typeof status !== "number" ||
-    !Number.isInteger(status) ||
+    !isWhole(status) ||
     status < 100 ||
     status > 599 ||
     typeof contentType !== "string" ||
