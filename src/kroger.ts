@@ -1,5 +1,13 @@
-import { BASE_HEADERS, type StoreHeaders } from "./requests.ts";
 import { at, isAmount, isObject, isWhole } from "./shape.ts";
+
+export type StoreHeaders = Readonly<Record<string, string>>;
+
+export interface Request {
+  method: "GET" | "POST";
+  path: string;
+  headers: StoreHeaders;
+  body: string | null;
+}
 
 export interface Reply {
   status: number;
@@ -37,15 +45,55 @@ export type ListReply =
 
 export type TotalsReply = { kind: "totals"; totals: Totals } | Halt;
 
-export type ClipReply = { kind: "clipped" | "alreadyClipped" | "refused" | "cardFull" } | Halt;
+export type ClipReply =
+  | { kind: "clipped" | "alreadyClipped" | "unavailable" | "refused" | "cardFull" }
+  | Halt;
 
+const PAGE_SIZE = 1000;
+const PREFERENCES_PATH = "/atlas/v1/modality/preferences?filter.restrictLafToFc=false";
+const COUPONS_PATH =
+  "/atlas/v1/savings-coupons/v2/coupons?projections=coupons.compact&filter.status=unclipped";
+const CLIP_PATH = "/atlas/v1/savings-coupons/v1/clip-unclip";
 const BLOCKED_WAIT_MS = 30 * 60 * 1000;
 export const LONGEST_WAIT_MS = 24 * 60 * 60 * 1000;
+
+const BASE_HEADERS: StoreHeaders = {
+  accept: "application/json, text/plain, */*",
+  "content-type": "application/json",
+  "x-kroger-channel": "WEB",
+};
+
+export const preferencesRequest: Request = {
+  method: "POST",
+  path: PREFERENCES_PATH,
+  headers: BASE_HEADERS,
+  body: null,
+};
+
+const pageRequest = (headers: StoreHeaders, offset: number, size: number): Request => ({
+  method: "GET",
+  path: `${COUPONS_PATH}&page.size=${String(size)}&page.offset=${String(offset)}`,
+  headers,
+  body: null,
+});
+
+export const listRequest = (headers: StoreHeaders, offset: number) =>
+  pageRequest(headers, offset, PAGE_SIZE);
+
+export const totalsRequest = (headers: StoreHeaders) => pageRequest(headers, 0, 1);
+
+export const clipRequest = (headers: StoreHeaders, couponId: string): Request => ({
+  method: "POST",
+  path: CLIP_PATH,
+  headers,
+  body: JSON.stringify({ action: "CLIP", couponId }),
+});
 
 const unexpected = { kind: "unexpected" } as const;
 
 const clipCodes = new Map<string, ClipReply>([
   ["CouponAlreadyAdded", { kind: "alreadyClipped" }],
+  ["CouponNotAvailable", { kind: "unavailable" }],
   ["TooManyCouponsOnCard", { kind: "cardFull" }],
 ]);
 
@@ -213,6 +261,24 @@ export const classifyClip = (reply: Reply): ClipReply => {
     return unexpected;
   }
   return clipCodes.get(code) ?? { kind: "refused" };
+};
+
+const isEligible = (coupon: Coupon) =>
+  !coupon.addedToCard && coupon.canBeAddedToCard && !coupon.boostOnly;
+
+const isBoostSkip = (coupon: Coupon) =>
+  coupon.boostOnly && !coupon.addedToCard && coupon.canBeAddedToCard;
+
+export const selectCoupons = (coupons: readonly Coupon[]) => {
+  const seen = new Set<string>();
+  const unique = coupons.filter(({ id }) => {
+    if (seen.has(id)) {
+      return false;
+    }
+    seen.add(id);
+    return true;
+  });
+  return { eligible: unique.filter(isEligible), boostSkipped: unique.filter(isBoostSkip).length };
 };
 
 const waitFrom = (retryAfter: string, now: number) =>

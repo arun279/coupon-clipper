@@ -125,20 +125,22 @@ describe("carriesMark", () => {
     );
   });
 
-  it("never matches an ordinary Kroger page, even with an empty mark listed", () => {
+  it("never matches an ordinary Kroger page, an absent address, or an empty mark", () => {
     fc.assert(
       fc.property(fc.webPath(), marks, (path, listed) => {
         expect(carriesMark(`${KROGER}${path}`, [...listed, ""])).toBe(false);
+        expect(carriesMark(undefined, [...listed, ""])).toBe(false);
       }),
     );
   });
 });
 
 describe("place", () => {
-  it("is ready on this run's coupons page as soon as it commits", () => {
+  it("is ready on this run's coupons page once it finishes loading, and waits before that", () => {
     fc.assert(
-      fc.property(mark, query, fc.boolean(), (own, search, complete) => {
-        expect(place(couponsPage(own, search), complete, own)).toBe("ready");
+      fc.property(mark, query, (own, search) => {
+        expect(place(couponsPage(own, search), false, own)).toBe("waiting");
+        expect(place(couponsPage(own, search), true, own)).toBe("ready");
       }),
     );
   });
@@ -155,10 +157,15 @@ describe("place", () => {
     );
   });
 
-  it("waits while any other page is still loading", () => {
+  it("waits while any page is still loading", () => {
     fc.assert(
       fc.property(
-        mark.chain((own) => fc.tuple(fc.constant(own), fc.oneof(changed(own), fc.webUrl()))),
+        mark.chain((own) =>
+          fc.tuple(
+            fc.constant(own),
+            fc.oneof(changed(own), fc.webUrl(), fc.constant(couponsPage(own))),
+          ),
+        ),
         fc.boolean(),
         ([own, address], hidden) => {
           expect(place(hidden ? undefined : address, false, own)).toBe("waiting");

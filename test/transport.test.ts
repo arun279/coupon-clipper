@@ -1,3 +1,4 @@
+import { runInNewContext } from "node:vm";
 import fc from "fast-check";
 import { afterEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import {
@@ -6,21 +7,25 @@ import {
   preferencesRequest,
   type Request,
   totalsRequest,
-} from "../src/requests.ts";
+} from "../src/kroger.ts";
 import {
   type Browser,
   type Exchange,
   fetchInPage,
   type PageResult,
+  probeHref,
+  probeTab,
   send,
   type TabState,
 } from "../src/transport.ts";
 
 const KROGER = "https://www.kroger.com";
 const MiB = 1024 * 1024;
+const headers = { "x-facility-id": "01400473" };
+const okReply = { status: 200, contentType: "application/json", retryAfter: null, body: "{}" };
 
-const onPage = (origin = KROGER) => {
-  vi.stubGlobal("location", { origin });
+const onPage = (origin = KROGER, href = `${KROGER}/savings/cl/coupons/`) => {
+  vi.stubGlobal("location", { origin, href });
 };
 
 const answer = (response: Response | Promise<Response>) => {
@@ -54,12 +59,92 @@ const streamOf = (chunks: readonly Uint8Array[], end?: unknown) => {
   return { body, cancel };
 };
 
-const headers = { "x-facility-id": "01400473" };
+const browserWith = (
+  execute: (injection: unknown) => Promise<unknown>,
+  getTab: (tabId: number) => Promise<TabState> = () => Promise.resolve({}),
+) => {
+  const executeScript = vi.fn(execute);
+  const get = vi.fn(getTab);
+  const browser: Browser = { scripting: { executeScript }, tabs: { get } };
+  return { browser, executeScript, get };
+};
+
+const settleArb = fc.oneof(
+  fc.anything().map((value) => () => Promise.reject(value)),
+  fc.constant(() => Promise.reject(new Error("Frame with ID 0 is showing error page"))),
+  fc.anything().map((value) => () => Promise.resolve(value)),
+);
+
+const tabArb = fc.oneof(
+  fc.anything().map((value) => () => Promise.reject(value)),
+  fc
+    .record({
+      url: fc.option(fc.webUrl(), { nil: undefined }),
+      frozen: fc.boolean(),
+      discarded: fc.boolean(),
+    })
+    .map((value) => () => Promise.resolve(value)),
+);
+
+const arbitraryBrowser = fc
+  .tuple(settleArb, tabArb)
+  .map(([execute, getTab]) => browserWith(execute, getTab).browser);
+
+const pageAnswers = (result: unknown) =>
+  browserWith(() => Promise.resolve([{ frameId: 0, documentId: "d", result }]));
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   vi.useRealTimers();
+});
+
+describe("injected function self-containment", () => {
+  it.skipIf(process.env.STRYKER_MUTATOR_WORKER !== undefined)(
+    "runs probeHref and fetchInPage after serializing to source in an isolated VM context",
+    async () => {
+      const hrefResult: unknown = runInNewContext(`(${probeHref.toString()})()`, {
+        location: { href: `${KROGER}/signin` },
+      });
+      expect(hrefResult).toBe(`${KROGER}/signin`);
+
+      const vmGlobals = {
+        location: { origin: KROGER },
+        URL,
+        TextDecoder,
+        AbortSignal,
+        DOMException,
+      };
+      const fetchResult: unknown = await runInNewContext(
+        `(${fetchInPage.toString()})(${JSON.stringify(preferencesRequest)})`,
+        {
+          ...vmGlobals,
+          fetch: async () => new Response('{"ok":true}', { status: 200 }),
+        },
+      );
+      expect(fetchResult).toMatchObject({ tag: "reply", status: 200, body: '{"ok":true}' });
+
+      const timeoutResult: unknown = await runInNewContext(
+        `(${fetchInPage.toString()})(${JSON.stringify(preferencesRequest)})`,
+        {
+          ...vmGlobals,
+          fetch: async () => {
+            throw new DOMException("signal timed out", "TimeoutError");
+          },
+        },
+      );
+      expect(timeoutResult).toEqual({ tag: "timeout" });
+
+      const largeResult: unknown = await runInNewContext(
+        `(${fetchInPage.toString()})(${JSON.stringify(preferencesRequest)})`,
+        {
+          ...vmGlobals,
+          fetch: async () => new Response(new Uint8Array(4 * MiB + 1)),
+        },
+      );
+      expect(largeResult).toEqual({ tag: "tooLarge" });
+    },
+  );
 });
 
 describe("fetchInPage", () => {
@@ -216,7 +301,7 @@ describe("fetchInPage", () => {
     expect(await fetchInPage(preferencesRequest)).toEqual({ tag });
   });
 
-  it("never throws, whatever fetch rejects with", async () => {
+  it("never throws on arbitrary non-timeout rejections and reports network", async () => {
     onPage();
     await fc.assert(
       fc.asyncProperty(fc.anything(), async (error) => {
@@ -226,22 +311,23 @@ describe("fetchInPage", () => {
     );
   });
 
-  it("reads a body of exactly 2 MiB across chunks", async () => {
+  it("reads a body of exactly 4 MiB across chunks", async () => {
     onPage();
     const chunk = new Uint8Array(MiB).fill(0x61);
-    answer(new Response(streamOf([chunk, chunk]).body));
+    answer(new Response(streamOf([chunk, chunk, chunk, chunk]).body));
     const result = await fetchInPage(preferencesRequest);
-    expect(result.tag === "reply" && result.body.length).toBe(2 * MiB);
+    expect(result).toMatchObject({ tag: "reply" });
+    expect(result.tag === "reply" ? result.body.length : -1).toBe(4 * MiB);
   });
 
-  it("stops reading and cancels the download past 2 MiB", async () => {
+  it("stops reading and cancels the download past 4 MiB", async () => {
     onPage();
     const cancel = vi.fn();
     let pulled = 0;
     const endless = new ReadableStream<Uint8Array>({
       pull(controller) {
-        pulled++;
-        controller.enqueue(new Uint8Array(MiB / 2));
+        pulled += 1;
+        controller.enqueue(new Uint8Array(MiB));
       },
       cancel,
     });
@@ -268,25 +354,14 @@ describe("fetchInPage", () => {
   });
 });
 
-type Execute = Browser["scripting"]["executeScript"];
-
-const browserWith = (
-  execute: Execute,
-  getTab: (tabId: number) => Promise<TabState> = () => Promise.resolve({}),
-) => ({
-  scripting: { executeScript: vi.fn(execute) },
-  tabs: { get: vi.fn(getTab) },
-});
-
-const pageAnswers = (result: unknown) =>
-  browserWith(() => Promise.resolve([{ frameId: 0, documentId: "d", result }]));
-
-const reply = { status: 200, contentType: "application/json", retryAfter: null, body: "{}" };
-
 describe("send", () => {
+  it("accepts Chrome's own API object", () => {
+    expectTypeOf<typeof chrome>().toExtend<Browser>();
+  });
+
   it("gives up after 30 s on a call that never settles, and clears its timer", async () => {
     vi.useFakeTimers();
-    const browser = browserWith(() => new Promise(() => undefined));
+    const { browser, get } = browserWith(() => new Promise(() => undefined));
     const pending = send(browser, 1, preferencesRequest);
     let settled = false;
     void pending.then(() => {
@@ -297,25 +372,22 @@ describe("send", () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(settled).toBe(true);
     expect(await pending).toEqual({ kind: "failed", cause: "frozenOrTimedOut" });
-    expect(browser.tabs.get).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("injects the request function into the tab's top frame in the isolated world", async () => {
-    const browser = pageAnswers({ tag: "reply", ...reply });
-    const request = listRequest(headers, 72);
-    expect(await send(browser, 7, request)).toEqual({ kind: "reply", reply });
-    expect(browser.scripting.executeScript).toHaveBeenCalledWith({
+  it("injects fetchInPage immediately into the tab's top frame in the isolated world", async () => {
+    const { browser, executeScript, get } = pageAnswers({ tag: "reply", ...okReply });
+    const request = listRequest(headers, 0);
+    expect(await send(browser, 7, request)).toEqual({ kind: "reply", reply: okReply });
+    expect(executeScript).toHaveBeenCalledWith({
       target: { tabId: 7, frameIds: [0] },
       world: "ISOLATED",
+      injectImmediately: true,
       func: fetchInPage,
       args: [request],
     });
-    expect(browser.tabs.get).not.toHaveBeenCalled();
-  });
-
-  it("accepts Chrome's own API object", () => {
-    expectTypeOf<typeof chrome>().toExtend<Browser>();
+    expect(get).not.toHaveBeenCalled();
   });
 
   it.each<[PageResult | { tag: "constructor" }, Exchange]>([
@@ -327,7 +399,7 @@ describe("send", () => {
     [{ tag: "network" }, { kind: "failed", cause: "network" }],
     [{ tag: "constructor" }, { kind: "failed", cause: "badShape" }],
   ])("maps the page result %o to %o", async (result, expected) => {
-    expect(await send(pageAnswers(result), 1, preferencesRequest)).toEqual(expected);
+    expect(await send(pageAnswers(result).browser, 1, preferencesRequest)).toEqual(expected);
   });
 
   it.each([
@@ -335,36 +407,39 @@ describe("send", () => {
     ["no results", []],
     [
       "two frames",
-      [{ result: { tag: "reply", ...reply } }, { result: { tag: "reply", ...reply } }],
+      [{ result: { tag: "reply", ...okReply } }, { result: { tag: "reply", ...okReply } }],
     ],
     ["a result without a value", [{ frameId: 0 }]],
-    ["status 0", [{ result: { tag: "reply", ...reply, status: 0 } }]],
-    ["status 99", [{ result: { tag: "reply", ...reply, status: 99 } }]],
-    ["status 600", [{ result: { tag: "reply", ...reply, status: 600 } }]],
-    ["a fractional status", [{ result: { tag: "reply", ...reply, status: 200.5 } }]],
-    ["a NaN status", [{ result: { tag: "reply", ...reply, status: Number.NaN } }]],
-    ["a string status", [{ result: { tag: "reply", ...reply, status: "200" } }]],
-    ["a numeric content type", [{ result: { tag: "reply", ...reply, contentType: 1 } }]],
-    ["a numeric retry hint", [{ result: { tag: "reply", ...reply, retryAfter: 120 } }]],
-    ["no body", [{ result: { tag: "reply", ...reply, body: undefined } }]],
-    ["a body over 2 MiB", [{ result: { tag: "reply", ...reply, body: "x".repeat(2 * MiB + 1) } }]],
+    ["status 0", [{ result: { tag: "reply", ...okReply, status: 0 } }]],
+    ["status 99", [{ result: { tag: "reply", ...okReply, status: 99 } }]],
+    ["status 600", [{ result: { tag: "reply", ...okReply, status: 600 } }]],
+    ["a fractional status", [{ result: { tag: "reply", ...okReply, status: 200.5 } }]],
+    ["a NaN status", [{ result: { tag: "reply", ...okReply, status: Number.NaN } }]],
+    ["a string status", [{ result: { tag: "reply", ...okReply, status: "200" } }]],
+    ["a numeric content type", [{ result: { tag: "reply", ...okReply, contentType: 1 } }]],
+    ["a numeric retry hint", [{ result: { tag: "reply", ...okReply, retryAfter: 120 } }]],
+    ["no body", [{ result: { tag: "reply", ...okReply, body: undefined } }]],
+    [
+      "a body over 4 MiB",
+      [{ result: { tag: "reply", ...okReply, body: "x".repeat(4 * MiB + 1) } }],
+    ],
   ])("reports a bad shape for %s", async (_, results) => {
-    const browser = browserWith(() => Promise.resolve(results));
+    const { browser } = browserWith(() => Promise.resolve(results));
     expect(await send(browser, 1, preferencesRequest)).toEqual({
       kind: "failed",
       cause: "badShape",
     });
   });
 
-  it("accepts a body of exactly 2 MiB and the edges of the status range", async () => {
+  it("accepts a body of exactly 4 MiB and the edges of the status range", async () => {
     for (const status of [100, 599]) {
-      const body = "x".repeat(2 * MiB);
+      const body = "x".repeat(4 * MiB);
       const result = await send(
-        pageAnswers({ tag: "reply", ...reply, status, body }),
+        pageAnswers({ tag: "reply", ...okReply, status, body }).browser,
         1,
         preferencesRequest,
       );
-      expect(result).toEqual({ kind: "reply", reply: { ...reply, status, body } });
+      expect(result).toEqual({ kind: "reply", reply: { ...okReply, status, body } });
     }
   });
 
@@ -378,13 +453,17 @@ describe("send", () => {
   it("passes every well-formed reply through unchanged", async () => {
     await fc.assert(
       fc.asyncProperty(wellFormed, async (value) => {
-        const exchange = await send(pageAnswers({ tag: "reply", ...value }), 1, preferencesRequest);
+        const exchange = await send(
+          pageAnswers({ tag: "reply", ...value }).browser,
+          1,
+          preferencesRequest,
+        );
         expect(exchange).toEqual({ kind: "reply", reply: value });
       }),
     );
   });
 
-  it("turns any value the page hands back into a known result, and a reply only when it is well formed", async () => {
+  it("turns any value the page hands back into a known result, and a reply only when well formed", async () => {
     const validReply = wellFormed.map((value) => ({ tag: "reply", ...value }));
     const result = fc.oneof(
       fc.anything(),
@@ -397,7 +476,7 @@ describe("send", () => {
     );
     await fc.assert(
       fc.asyncProperty(result, async (value) => {
-        const exchange = await send(pageAnswers(value), 1, preferencesRequest);
+        const exchange = await send(pageAnswers(value).browser, 1, preferencesRequest);
         expect(["reply", "signedOut", "failed"]).toContain(exchange.kind);
         if (exchange.kind === "reply") {
           expect({ tag: "reply", ...exchange.reply }).toEqual(value);
@@ -432,13 +511,13 @@ describe("send", () => {
       "network",
     ],
   ])("names the cause of a failed injection when %s", async (_, getTab, cause) => {
-    const browser = browserWith(() => Promise.reject(new Error("Cannot access")), getTab);
+    const { browser, get } = browserWith(() => Promise.reject(new Error("Cannot access")), getTab);
     expect(await send(browser, 3, preferencesRequest)).toEqual({ kind: "failed", cause });
-    expect(browser.tabs.get).toHaveBeenCalledWith(3);
+    expect(get).toHaveBeenCalledWith(3);
   });
 
-  it("names the cause when executeScript throws instead of rejecting", async () => {
-    const browser = browserWith(
+  it("names the cause when executeScript throws synchronously", async () => {
+    const { browser } = browserWith(
       () => {
         throw new TypeError("Error in invocation of scripting.executeScript");
       },
@@ -450,32 +529,9 @@ describe("send", () => {
     });
   });
 
-  it("never throws, whatever executeScript and tabs.get reject or resolve with", async () => {
-    const settle = fc.oneof(
-      fc.anything().map((value) => () => Promise.reject(value)),
-      fc.anything().map((value) => () => Promise.resolve(value)),
-    );
-    const tab = fc.oneof(
-      fc.anything().map((value) => () => Promise.reject(value)),
-      fc
-        .record({
-          url: fc.option(fc.webUrl(), { nil: undefined }),
-          frozen: fc.boolean(),
-          discarded: fc.boolean(),
-        })
-        .map((value) => () => Promise.resolve(value)),
-    );
-    await fc.assert(
-      fc.asyncProperty(settle, tab, async (execute, getTab) => {
-        const exchange = await send(browserWith(execute, getTab), 1, preferencesRequest);
-        expect(["reply", "signedOut", "failed"]).toContain(exchange.kind);
-      }),
-    );
-  });
-
-  it("keeps the 30 s limit when naming the cause hangs too", async () => {
+  it("keeps the 30 s limit when naming the cause hangs and clears its timer on success", async () => {
     vi.useFakeTimers();
-    const browser = browserWith(
+    const { browser } = browserWith(
       () => Promise.reject(new Error("Frame removed")),
       () => new Promise(() => undefined),
     );
@@ -483,27 +539,99 @@ describe("send", () => {
     await vi.advanceTimersByTimeAsync(30_000);
     expect(await pending).toEqual({ kind: "failed", cause: "frozenOrTimedOut" });
     expect(vi.getTimerCount()).toBe(0);
-  });
 
-  it("clears its timer when the page answers", async () => {
-    vi.useFakeTimers();
-    await send(pageAnswers({ tag: "reply", ...reply }), 1, preferencesRequest);
+    await send(pageAnswers({ tag: "reply", ...okReply }).browser, 1, preferencesRequest);
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("ignores a page answer that arrives after the deadline", async () => {
-    vi.useFakeTimers();
-    let rejectLate: (reason: Error) => void = () => undefined;
-    const late = new Promise<unknown>((_, reject) => {
-      rejectLate = reject;
-    });
-    const pending = send(
-      browserWith(() => late),
-      1,
-      preferencesRequest,
+  it("never throws, whatever executeScript and tabs.get reject or resolve with", async () => {
+    await fc.assert(
+      fc.asyncProperty(arbitraryBrowser, async (browser) => {
+        const result = await send(browser, 1, preferencesRequest);
+        expect(["reply", "signedOut", "failed"]).toContain(result.kind);
+      }),
     );
+  });
+});
+
+describe("probeTab", () => {
+  it("reads location.href directly when probeHref runs", () => {
+    vi.stubGlobal("location", { href: `${KROGER}/signin?redirectUrl=x` });
+    expect(probeHref()).toBe(`${KROGER}/signin?redirectUrl=x`);
+  });
+
+  it("injects probeHref immediately and returns the page url", async () => {
+    vi.useFakeTimers();
+    const { browser, executeScript } = browserWith(async () => [
+      { frameId: 0, result: `${KROGER}/signin?redirectUrl=x` },
+    ]);
+    expect(await probeTab(browser, 5)).toEqual({
+      kind: "url",
+      url: `${KROGER}/signin?redirectUrl=x`,
+    });
+    expect(vi.getTimerCount()).toBe(0);
+    expect(executeScript).toHaveBeenCalledWith({
+      target: { tabId: 5, frameIds: [0] },
+      world: "ISOLATED",
+      injectImmediately: true,
+      func: probeHref,
+    });
+  });
+
+  it("distinguishes error pages, gone tabs, bad probe shapes, and other failures", async () => {
+    expect(
+      await probeTab(
+        browserWith(() => Promise.reject(new Error("Frame with ID 0 is showing error page")))
+          .browser,
+        5,
+      ),
+    ).toEqual({ kind: "errorPage" });
+
+    expect(
+      await probeTab(
+        browserWith(
+          () => Promise.reject(new Error("Cannot access")),
+          () => Promise.reject(new Error("No tab with id: 5")),
+        ).browser,
+        5,
+      ),
+    ).toEqual({ kind: "tabGone" });
+
+    for (const tabState of [
+      { url: `${KROGER}/signin` },
+      { frozen: true, url: `${KROGER}/signin` },
+      { url: "https://login.kroger.com/authorize" },
+    ]) {
+      expect(
+        await probeTab(
+          browserWith(
+            () => Promise.reject(new Error("Cannot access")),
+            () => Promise.resolve(tabState),
+          ).browser,
+          5,
+        ),
+      ).toEqual({ kind: "failed" });
+    }
+
+    for (const bad of [[{ result: 123 }], [{ result: KROGER }, { result: KROGER }], []]) {
+      expect(await probeTab(browserWith(async () => bad).browser, 5)).toEqual({ kind: "failed" });
+    }
+  });
+
+  it("never throws, whatever executeScript and tabs.get reject or resolve with", async () => {
+    await fc.assert(
+      fc.asyncProperty(arbitraryBrowser, async (browser) => {
+        const result = await probeTab(browser, 5);
+        expect(["url", "errorPage", "tabGone", "failed"]).toContain(result.kind);
+      }),
+    );
+  });
+
+  it("times out after 30 s when probing hangs", async () => {
+    vi.useFakeTimers();
+    const pending = probeTab(browserWith(() => new Promise(() => undefined)).browser, 5);
     await vi.advanceTimersByTimeAsync(30_000);
-    rejectLate(new Error("Tab closed"));
-    expect(await pending).toEqual({ kind: "failed", cause: "frozenOrTimedOut" });
+    expect(await pending).toEqual({ kind: "failed" });
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

@@ -1,17 +1,22 @@
-import type { Reply } from "./kroger.ts";
-import type { Request } from "./requests.ts";
+import type { Reply, Request } from "./kroger.ts";
 import { at, isWhole } from "./shape.ts";
 
-export type PageResult =
-  | { tag: "reply"; status: number; contentType: string; retryAfter: string | null; body: string }
-  | { tag: "signedOut" | "offOrigin" | "refused" | "tooLarge" | "timeout" | "network" };
+type FailureCause = "tabGone" | "frozenOrTimedOut" | "network" | "offPage" | "badShape";
 
-type FailureCause = "tabGone" | "frozenOrTimedOut" | "network" | "badShape" | "offPage";
+export type PageResult =
+  | ({ tag: "reply" } & Reply)
+  | { tag: "signedOut" | "offOrigin" | "refused" | "tooLarge" | "timeout" | "network" };
 
 export type Exchange =
   | { kind: "reply"; reply: Reply }
   | { kind: "signedOut" }
   | { kind: "failed"; cause: FailureCause };
+
+export type ProbeResult =
+  | { kind: "url"; url: string }
+  | { kind: "errorPage" }
+  | { kind: "tabGone" }
+  | { kind: "failed" };
 
 export interface TabState {
   url?: string | undefined;
@@ -19,24 +24,40 @@ export interface TabState {
   discarded?: boolean | undefined;
 }
 
+interface FetchInjection {
+  target: { tabId: number; frameIds: number[] };
+  world: "ISOLATED";
+  injectImmediately: true;
+  func: typeof fetchInPage;
+  args: [Request];
+}
+
+interface ProbeInjection {
+  target: { tabId: number; frameIds: number[] };
+  world: "ISOLATED";
+  injectImmediately: true;
+  func: typeof probeHref;
+}
+
 export interface Browser {
   scripting: {
-    executeScript(injection: {
-      target: { tabId: number; frameIds: number[] };
-      world: "ISOLATED";
-      func: typeof fetchInPage;
-      args: [Request];
-    }): Promise<unknown>;
+    executeScript(injection: FetchInjection): Promise<unknown>;
+    executeScript(injection: ProbeInjection): Promise<unknown>;
   };
   tabs: { get(tabId: number): Promise<TabState> };
 }
 
 const REQUEST_DEADLINE_MS = 30_000;
-const MAX_BODY_CHARS = 2 * 1024 * 1024;
+const MAX_BODY_CHARS = 4 * 1024 * 1024;
+const ERROR_PAGE_SNIPPET = "showing error page";
+
+export function probeHref(): string {
+  return location.href;
+}
 
 export async function fetchInPage(request: Request): Promise<PageResult> {
   const origin = "https://www.kroger.com";
-  const maxBytes = 2 * 1024 * 1024;
+  const maxBytes = 4 * 1024 * 1024;
   const methods = new Map([
     ["/atlas/v1/modality/preferences", "POST"],
     ["/atlas/v1/savings-coupons/v2/coupons", "GET"],
@@ -95,6 +116,9 @@ const pageFailures = new Map<unknown, Exchange>([
   ["network", failed("network")],
 ] satisfies [PageResult["tag"], Exchange][]);
 
+const singleResult = (results: unknown): unknown =>
+  Array.isArray(results) && results.length === 1 ? at(results, "0", "result") : null;
+
 const toReply = (result: unknown): Reply | undefined => {
   const status = at(result, "status");
   const contentType = at(result, "contentType");
@@ -115,7 +139,7 @@ const toReply = (result: unknown): Reply | undefined => {
 };
 
 const toExchange = (results: unknown): Exchange => {
-  const result = Array.isArray(results) && results.length === 1 ? at(results, "0", "result") : null;
+  const result = singleResult(results);
   const tag = at(result, "tag");
   const reply = tag === "reply" ? toReply(result) : undefined;
   if (reply !== undefined) {
@@ -136,31 +160,57 @@ const causeOf = async (browser: Browser, tabId: number): Promise<FailureCause> =
   }
 };
 
-const inject = async (browser: Browser, tabId: number, request: Request) =>
+const withDeadline = async <T>(work: Promise<T>, fallback: T): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<T>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(fallback);
+    }, REQUEST_DEADLINE_MS);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
+
+const injectFetch = async (browser: Browser, tabId: number, request: Request) =>
   browser.scripting.executeScript({
     target: { tabId, frameIds: [0] },
     world: "ISOLATED",
+    injectImmediately: true,
     func: fetchInPage,
     args: [request],
   });
 
 const exchange = (browser: Browser, tabId: number, request: Request): Promise<Exchange> =>
-  inject(browser, tabId, request).then(toExchange, () => causeOf(browser, tabId).then(failed));
+  injectFetch(browser, tabId, request).then(toExchange, () => causeOf(browser, tabId).then(failed));
 
-export const send = async (
-  browser: Browser,
-  tabId: number,
-  request: Request,
-): Promise<Exchange> => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<Exchange>((resolve) => {
-    timer = setTimeout(() => {
-      resolve(failed("frozenOrTimedOut"));
-    }, REQUEST_DEADLINE_MS);
+export const send = (browser: Browser, tabId: number, request: Request): Promise<Exchange> =>
+  withDeadline(exchange(browser, tabId, request), failed("frozenOrTimedOut"));
+
+const injectProbe = async (browser: Browser, tabId: number) =>
+  browser.scripting.executeScript({
+    target: { tabId, frameIds: [0] },
+    world: "ISOLATED",
+    injectImmediately: true,
+    func: probeHref,
   });
-  try {
-    return await Promise.race([exchange(browser, tabId, request), deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
+
+export const probeTab = (browser: Browser, tabId: number): Promise<ProbeResult> => {
+  const work = injectProbe(browser, tabId).then(
+    (results): ProbeResult => {
+      const url = singleResult(results);
+      return typeof url === "string" ? { kind: "url", url } : { kind: "failed" };
+    },
+    async (error: unknown): Promise<ProbeResult> => {
+      if (error instanceof Error && error.message.includes(ERROR_PAGE_SNIPPET)) {
+        return { kind: "errorPage" };
+      }
+      return (await causeOf(browser, tabId)) === "tabGone"
+        ? { kind: "tabGone" }
+        : { kind: "failed" };
+    },
+  );
+  return withDeadline(work, { kind: "failed" });
 };

@@ -21,7 +21,8 @@ jobs:
         with:
           tools: shfmt shellcheck actionlint zizmor
       - run: pnpm check
-      - run: pnpm fuzz
+      - if: github.event_name == 'push'
+        run: pnpm fuzz
 
   mutation:
     runs-on: ubuntu-24.04

@@ -8,18 +8,6 @@ const messages = fc.oneof(
   fc.constant({ type: "stop" }),
   windowId.map((id) => ({ type: "clip", windowId: id })),
 );
-const types = fc.constantFrom("hello", "stop", "clip");
-const nearMisses = fc.oneof(
-  fc.anything(),
-  fc.record(
-    {
-      type: fc.oneof(types, types, fc.mixedCase(types), fc.anything()),
-      windowId: fc.oneof(windowId, fc.anything()),
-      extra: fc.anything(),
-    },
-    { requiredKeys: [], noNullPrototype: true },
-  ),
-);
 
 describe("parseMessage", () => {
   it("accepts the three messages the popup sends", () => {
@@ -51,14 +39,32 @@ describe("parseMessage", () => {
         expect(parseMessage({ type: "clip", windowId: id })).toBeUndefined();
       }),
     );
+    expect(parseMessage({ type: "clip" })).toBeUndefined();
   });
 
-  it("returns nothing, or exactly what it was sent", () => {
+  it("rejects unknown message types, arrays, primitives, and objects without a valid type", () => {
+    const unknownType = fc
+      .oneof(fc.string(), fc.mixedCase(fc.constantFrom("hello", "stop", "clip")), fc.anything())
+      .filter((value) => value !== "hello" && value !== "stop" && value !== "clip");
     fc.assert(
-      fc.property(nearMisses, (payload) => {
-        const message = parseMessage(payload);
-        expect(message === undefined ? payload : message).toStrictEqual(payload);
+      fc.property(unknownType, fc.option(windowId, { nil: undefined }), (type, id) => {
+        const payload = id === undefined ? { type } : { type, windowId: id };
+        expect(parseMessage(payload)).toBeUndefined();
       }),
+    );
+    fc.assert(
+      fc.property(
+        fc.oneof(
+          fc.array(fc.anything()),
+          fc.string(),
+          fc.integer(),
+          fc.boolean(),
+          fc.constantFrom(null, undefined),
+        ),
+        (nonRecord) => {
+          expect(parseMessage(nonRecord)).toBeUndefined();
+        },
+      ),
     );
   });
 });

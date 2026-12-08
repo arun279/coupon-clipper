@@ -30,18 +30,18 @@ export const carriesMark = (url: string | undefined, marks: readonly string[]) =
 };
 
 export const place = (url: string | undefined, complete: boolean, mark: string): Place => {
-  const parsed = onKroger(url);
-  if (parsed !== null && landed(parsed) === landing(mark)) {
-    return "ready";
-  }
   if (!complete) {
     return "waiting";
   }
   if (url === undefined) {
     return "unreadable";
   }
+  const parsed = onKroger(url);
   if (parsed === null || parsed.pathname === "/connect-auth") {
     return "waiting";
+  }
+  if (landed(parsed) === landing(mark)) {
+    return "ready";
   }
   return heading(parsed) === landing(mark) ? "signinLoaded" : "refused";
 };

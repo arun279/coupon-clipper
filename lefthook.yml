@@ -5,7 +5,3 @@ pre-commit:
       run: pnpm secrets
     - name: check
       run: pnpm check
-post-commit:
-  jobs:
-    - name: footprint
-      run: pnpm footprint

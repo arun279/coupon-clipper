@@ -80,12 +80,30 @@ const anyBody = fc.oneof(
 
 const anyRetryAfter = fc.option(fc.string(), { nil: null });
 
-const anyReply: fc.Arbitrary<Reply> = fc.record({
-  status: fc.integer({ min: 100, max: 599 }),
-  contentType: anyContentType,
-  retryAfter: anyRetryAfter,
-  body: anyBody,
-});
+const error422 = fc
+  .constantFrom(
+    "CouponAlreadyAdded",
+    "CouponNotAvailable",
+    "TooManyCouponsOnCard",
+    "OtherError",
+    "400",
+  )
+  .map((code) => ({
+    status: 422,
+    contentType: "application/json",
+    retryAfter: null,
+    body: JSON.stringify({ errors: { code } }),
+  }));
+
+const anyReply: fc.Arbitrary<Reply> = fc.oneof(
+  fc.record({
+    status: fc.integer({ min: 100, max: 599 }),
+    contentType: anyContentType,
+    retryAfter: anyRetryAfter,
+    body: anyBody,
+  }),
+  error422,
+);
 
 const readers = { readContext, readList, readTotals, classifyClip };
 
@@ -104,15 +122,24 @@ describe("every reply boundary", () => {
       [readContext, ["context", "noContext"]],
       [readList, ["page"]],
       [readTotals, ["totals"]],
-      [classifyClip, ["clipped", "alreadyClipped", "refused", "cardFull"]],
+      [classifyClip, ["clipped", "alreadyClipped", "unavailable", "refused", "cardFull"]],
     ] as const;
+    const seenClipKinds = new Set<string>();
     fc.assert(
       fc.property(anyReply, (reply) => {
         for (const [read, kinds] of declared) {
-          expect([...halts, ...kinds]).toContain(read(reply).kind);
+          const result = read(reply);
+          expect([...halts, ...kinds]).toContain(result.kind);
+          if (read === classifyClip) {
+            seenClipKinds.add(result.kind);
+          }
         }
       }),
     );
+    expect(seenClipKinds).toContain("unavailable");
+    expect(seenClipKinds).toContain("alreadyClipped");
+    expect(seenClipKinds).toContain("cardFull");
+    expect(seenClipKinds).toContain("refused");
   });
 
   it("stops on sign-in, refusal and server errors whatever the body says", () => {
