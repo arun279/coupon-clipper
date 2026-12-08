@@ -54,6 +54,12 @@ describe("propertiesOf", () => {
       "SPECIFICATION Spec\nPROPERTY\n    EveryRunEnds\n\nINVARIANTS\n    TypeOK\n",
       ["EveryRunEnds"],
     ],
+    [
+      "properties on the keyword's own line",
+      "PROPERTY EveryRunEnds\nCHECK_DEADLOCK FALSE\n",
+      ["EveryRunEnds"],
+    ],
+    ["a property named in the TypeOK style", "PROPERTIES\n    LiveOK\nALIAS Trace\n", ["LiveOK"]],
   ])("lists the temporal properties in %s", (_, config, properties) => {
     expect(propertiesOf(config)).toEqual(properties);
   });

@@ -4,18 +4,15 @@ const reported = [
   /Temporal propert(?:y|ies) (.+?) (?:is|was|were) violated/,
 ];
 
-const sections =
-  /^(?:SPECIFICATION|CONSTANTS?|INIT|NEXT|INVARIANTS?|PROPERTY|PROPERTIES|SYMMETRY|CONSTRAINTS?|ACTION_CONSTRAINTS?|VIEW|CHECK_DEADLOCK)\b/;
+const keyword = /^[A-Z_]+$/;
 
 export const propertiesOf = (config: string): readonly string[] => {
-  const lines = config.split("\n").map((line) => line.trim());
-  const start = lines.findIndex((line) => /^PROPERT(?:Y|IES)$/.test(line));
-  if (start === -1) {
-    return [];
-  }
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((line) => sections.test(line));
-  return rest.slice(0, end === -1 ? undefined : end).filter((line) => line !== "");
+  const tokens = config.trim().split(/\s+/);
+  const rest = tokens.slice(
+    tokens.findIndex((token) => token === "PROPERTY" || token === "PROPERTIES") + 1,
+  );
+  const end = rest.findIndex((token) => keyword.test(token));
+  return end === -1 ? rest : rest.slice(0, end);
 };
 
 export const verdictOf = (output: string, properties: readonly string[]): readonly string[] => {
