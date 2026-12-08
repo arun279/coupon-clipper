@@ -79,3 +79,18 @@ rules:
       - pattern: expect.poll(...)
       - pattern: "{..., timeout: $LIMIT, ...}"
       - pattern: "{..., interruptAfterTimeLimit: $LIMIT, ...}"
+
+  - id: tests-state-spec-numbers
+    languages: [typescript]
+    severity: ERROR
+    message: Tests state the spec's numbers themselves. A number imported from src changes the test along with the code.
+    paths:
+      include: ["test/**"]
+    patterns:
+      - pattern: import { ..., $NAME, ... } from "$PATH";
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: ^[A-Z][A-Z0-9_]*_(MS|COUNT|SIZE|LIMIT|BYTES)$
+      - metavariable-regex:
+          metavariable: $PATH
+          regex: ^\.\./src/

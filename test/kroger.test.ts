@@ -280,7 +280,7 @@ describe("classifyClip", () => {
       { kind: "unexpected" },
     ],
     ["already added", clipReply("alreadyAdded"), { kind: "alreadyClipped" }],
-    ["coupon not available", clipReply("notAvailable"), { kind: "refused" }],
+    ["coupon not available", clipReply("notAvailable"), { kind: "unavailable" }],
     ["missing store headers on clip", clipReply("missingLaf"), { kind: "refused" }],
     ["card full", json(422, { errors: { code: "TooManyCouponsOnCard" } }), { kind: "cardFull" }],
     ["a 422 without an error code", json(422, { errors: {} }), { kind: "unexpected" }],

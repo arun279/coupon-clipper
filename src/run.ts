@@ -23,7 +23,7 @@ import {
 } from "./step.ts";
 import { halted, tallyWave, unanswered } from "./verdicts.ts";
 
-export const SIGNIN_DEADLINE_MS = 30_000;
+const SIGNIN_DEADLINE_MS = 30_000;
 const WAVE_SIZE = 12;
 const NO_TAB = -1;
 
@@ -72,7 +72,7 @@ const afterKeep = (state: Working, event: Event): Step =>
 
 const afterPoll = (state: Working, event: Event): Step => {
   const { answer, now } = event;
-  if (answer.kind !== "tab" || !event.online) {
+  if (answer.kind !== "tab" || !answer.online) {
     return lost(state, answer, now);
   }
   switch (place(answer.url, answer.complete, state.mark)) {
@@ -91,8 +91,15 @@ const afterPoll = (state: Working, event: Event): Step => {
   }
 };
 
-const afterProbe = (state: Working, { answer, now }: Event) =>
-  answer.kind === "done" ? refused(state, now) : lost(state, answer, now);
+const afterProbe = (state: Working, event: Event) => {
+  const { answer, now } = event;
+  if (answer.kind !== "probed") {
+    return lost(state, answer, now);
+  }
+  return place(answer.url, true, state.mark) === "signinLoaded"
+    ? refused(state, now)
+    : untilStop(state, event, () => poll(state));
+};
 
 const afterAccess = (state: Working, event: Event) =>
   decide(
@@ -114,19 +121,17 @@ const afterContext = (state: Working, event: Event) =>
     return untilStop(ready, event, () => sendFrom(ready, "list", listRequest(read.headers, 0)));
   });
 
-const nextRequest = (state: Working) =>
-  state.pending.length === 0
-    ? sendFrom(state, "totals", totalsRequest(state.headers))
-    : go(state, "clip", {
-        kind: "wave",
-        tabId: state.tabId,
-        requests: state.pending.slice(0, WAVE_SIZE).map((id) => clipRequest(state.headers, id)),
-      });
+const wave = (state: Working) =>
+  go(state, "clip", {
+    kind: "wave",
+    tabId: state.tabId,
+    requests: state.pending.slice(0, WAVE_SIZE).map((id) => clipRequest(state.headers, id)),
+  });
 
 const listed = (state: Working, event: Event, found: readonly Coupon[], cardTotal: number) => {
   const { eligible, boostSkipped } = selectCoupons(found);
   const progress: Progress = { ...zero, total: eligible.length, cardTotal, boostSkipped };
-  const next = { ...state, progress, pending: eligible.map(({ id }) => id) };
+  const next = { ...state, found: [], progress, pending: eligible.map(({ id }) => id) };
   if (eligible.length === 0) {
     return decide(next, "nothingToClip", event.now);
   }
@@ -146,16 +151,24 @@ const afterList = (state: Working, event: Event) =>
     if (!read.hasMore) {
       return listed(state, event, found, read.totals.clippedSavingsTotalValue);
     }
-    if (read.coupons.length === 0) {
+    const known = new Set(state.found.map(({ id }) => id));
+    if (read.coupons.every(({ id }) => known.has(id))) {
       return decide(state, "outdated", event.now);
     }
-    return sendFrom({ ...state, found }, "list", listRequest(state.headers, found.length));
+    const more = { ...state, found };
+    return untilStop(more, event, () =>
+      sendFrom(more, "list", listRequest(state.headers, found.length)),
+    );
   });
 
-const afterProgress = (state: Working, event: Event) =>
-  event.answer.kind === "rejected"
-    ? decide(state, "interrupted", event.now)
-    : untilStop(state, event, () => nextRequest(state));
+const afterProgress = (state: Working, event: Event) => {
+  if (event.answer.kind === "rejected") {
+    return decide(state, "interrupted", event.now);
+  }
+  return state.pending.length === 0
+    ? sendFrom(state, "totals", totalsRequest(state.headers))
+    : untilStop(state, event, () => wave(state));
+};
 
 const afterWave = (state: Working, event: Event) => {
   const { answer, now } = event;
@@ -197,12 +210,12 @@ const settle = (state: Ended, keepMark: boolean) =>
   end(state, "settle", { kind: "settle", result: state.result, keepMark });
 
 const afterDecide = (state: Ended) =>
-  state.tabId === NO_TAB
+  state.tabId === NO_TAB || state.result.outcome === "tabClosed"
     ? settle(state, false)
     : end(state, "close", { kind: "close", tabId: state.tabId });
 
-const afterSettle = (state: Ended, event: Event) =>
-  end(state, "clear", event.listed ? null : { kind: "clear" });
+const afterSettle = (state: Ended, { answer }: Event) =>
+  end(state, "clear", answer.kind === "settled" && !answer.sweepPending ? { kind: "clear" } : null);
 
 const afterRecord = (state: Working, event: Event) =>
   event.answer.kind === "rejected"

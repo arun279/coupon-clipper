@@ -21,7 +21,7 @@
     "mutation": "stryker run && node scripts/check-mutation.ts",
     "vulnerabilities": "osv-scanner scan source --lockfile pnpm-lock.yaml",
     "signatures": "pnpm audit signatures",
-    "sast": "opengrep scan --config security-rules.yml --error .",
+    "sast": "opengrep scan --config opengrep-rules.yml --error .",
     "footprint": "scripts/footprint.sh",
     "release-check": "pnpm check && pnpm fuzz && pnpm secrets-history && pnpm mutation && pnpm vulnerabilities && pnpm signatures && pnpm sast"
   },

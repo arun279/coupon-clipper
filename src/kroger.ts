@@ -40,6 +40,7 @@ export type TotalsReply = { kind: "totals"; totals: Totals } | Halt;
 export type ClipReply =
   | { kind: "clipped" }
   | { kind: "alreadyClipped" }
+  | { kind: "unavailable" }
   | { kind: "refused" }
   | { kind: "cardFull" }
   | Halt;
@@ -51,6 +52,7 @@ const unexpected = { kind: "unexpected" } as const;
 
 const clipCodes = new Map<string, ClipReply>([
   ["CouponAlreadyAdded", { kind: "alreadyClipped" }],
+  ["CouponNotAvailable", { kind: "unavailable" }],
   ["TooManyCouponsOnCard", { kind: "cardFull" }],
 ]);
 

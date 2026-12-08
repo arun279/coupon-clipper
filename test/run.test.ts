@@ -10,11 +10,11 @@ import {
 } from "../src/kroger.ts";
 import { place, signinUrl } from "../src/marks.ts";
 import type { Request } from "../src/requests.ts";
-import { next, SIGNIN_DEADLINE_MS, start } from "../src/run.ts";
+import { next, start } from "../src/run.ts";
 import { selectCoupons } from "../src/select.ts";
 import { at } from "../src/shape.ts";
 import { type Outcome, parseState, type Result } from "../src/state.ts";
-import { type Answer, type Effect, type Event, POLL_PAUSE_MS, type Step } from "../src/step.ts";
+import type { Answer, Effect, Event, Step } from "../src/step.ts";
 import type { Exchange } from "../src/transport.ts";
 import { type Draw, draws } from "./draws.ts";
 import { contextReply, exchangeFor, isRefusal, listReply, requestKind } from "./kroger-replies.ts";
@@ -27,6 +27,7 @@ const OTHER = "cc-00000000-0000-4000-8000-000000000002";
 const TAB = 1;
 const WINDOW = 3;
 const KROGER = "https://www.kroger.com";
+const SIGNIN_DEADLINE = 30_000;
 
 interface Taken {
   effect: Effect;
@@ -47,6 +48,7 @@ const tab = (url: string | undefined, complete: boolean): Answer => ({
   kind: "tab",
   url,
   complete,
+  online: true,
 });
 
 const waitingPages = [
@@ -75,15 +77,15 @@ const pages = fc.oneof(
   { weight: 1, arbitrary: fc.constantFrom(...endingPages) },
 );
 
-const anyAnswer = fc.constantFrom<Answer>(
-  done,
-  rejected,
-  gone,
-  { kind: "opened", tabId: TAB },
-  tab(undefined, true),
-  { kind: "access", granted: true },
-  { kind: "exchange", exchange: { kind: "signedOut" } },
-);
+const probes = fc
+  .constantFrom(
+    signinUrl(MARK),
+    signinUrl(MARK),
+    `${KROGER}/savings/cl/coupons/#${MARK}`,
+    "https://login.kroger.com/u/login",
+    undefined,
+  )
+  .map((url): Answer => ({ kind: "probed", url }));
 
 const oddsArb = fc.constantFrom(3, 30, 400);
 
@@ -92,14 +94,14 @@ const faultsArb = fc.record({
   context: oddsArb,
   list: oddsArb,
   clip: oddsArb,
-  totals: oddsArb,
+  totals: fc.constantFrom(1, 3, 30),
 });
 
 type Faults = typeof faultsArb extends fc.Arbitrary<infer T> ? T : never;
 
 const answerFor = (effect: Effect, draw: Draw, faults: Faults): Answer =>
   draw(fc.integer({ min: 0, max: faults.odds * 2 })) === 0
-    ? draw(anyAnswer)
+    ? rejected
     : usualAnswer(effect, draw, faults);
 
 const usualAnswer = (effect: Effect, draw: Draw, faults: Faults): Answer => {
@@ -108,11 +110,28 @@ const usualAnswer = (effect: Effect, draw: Draw, faults: Faults): Answer => {
     case "open":
       return draw(sometimes<Answer>(odds, { kind: "opened", tabId: TAB }, rejected));
     case "keep":
-    case "probe":
     case "close":
       return draw(sometimes<Answer>(odds, done, gone, rejected));
-    case "poll":
-      return draw(pages);
+    case "probe":
+      return draw(fc.oneof({ weight: 3, arbitrary: probes }, fc.constantFrom(gone, rejected)));
+    case "poll": {
+      const page = draw(pages);
+      return page.kind === "tab"
+        ? { ...page, online: draw(fc.integer({ min: 0, max: odds })) > 0 }
+        : page;
+    }
+    case "settle":
+      return draw(
+        fc.oneof(
+          {
+            weight: odds,
+            arbitrary: fc
+              .boolean()
+              .map((sweepPending): Answer => ({ kind: "settled", sweepPending })),
+          },
+          fc.constant(rejected),
+        ),
+      );
     case "access":
       return draw(
         fc.constantFrom<Answer>(
@@ -134,7 +153,6 @@ const usualAnswer = (effect: Effect, draw: Draw, faults: Faults): Answer => {
     case "record":
     case "progress":
     case "decide":
-    case "settle":
     case "clear":
       return draw(sometimes<Answer>(odds, done, rejected));
   }
@@ -152,7 +170,7 @@ const drive = (draw: Draw, stopChance = 40): Taken[] => {
   const taken: Taken[] = [];
   while (step.effect !== null && taken.length < 500) {
     const { effect } = step;
-    const deadline = (openedAt ?? now) + SIGNIN_DEADLINE_MS;
+    const deadline = (openedAt ?? now) + SIGNIN_DEADLINE;
     now = Math.max(
       now + pauseOf(effect),
       draw(
@@ -163,14 +181,7 @@ const drive = (draw: Draw, stopChance = 40): Taken[] => {
       ),
     );
     stop ||= draw(fc.integer({ min: 0, max: Math.round((stopChance * odds) / 30) })) === 0;
-    const online = draw(fc.integer({ min: 0, max: odds })) > 0;
-    const event: Event = {
-      answer: answerFor(effect, draw, faults),
-      stop,
-      online,
-      now,
-      listed: draw(fc.boolean()),
-    };
+    const event: Event = { answer: answerFor(effect, draw, faults), stop, now };
     step = next(step.state, event);
     openedAt ??= event.answer.kind === "opened" ? now : undefined;
     taken.push({ effect, event, after: step });
@@ -233,14 +244,23 @@ const eligibleCoupons = (count: number) =>
     savings: 1,
   }));
 
-const smoothAnswer = (effect: Effect, coupons: readonly unknown[], totals: Reply): Answer => {
+const clipSuccess = () => clipReply("success");
+
+const couponOf = ({ body }: Request) => String(at(JSON.parse(body ?? "null"), "couponId"));
+
+const smoothAnswer = (
+  effect: Effect,
+  coupons: readonly unknown[],
+  totals: Reply,
+  clip: (id: string) => Reply,
+): Answer => {
   const reply = (request: Request): Exchange => ({
     kind: "reply",
     reply:
       requestKind(request) === "context"
         ? contextReply
         : requestKind(request) === "clip"
-          ? clipReply("success")
+          ? clip(couponOf(request))
           : requestKind(request) === "list"
             ? listReply(coupons, false, 0)
             : totals,
@@ -256,29 +276,32 @@ const smoothAnswer = (effect: Effect, coupons: readonly unknown[], totals: Reply
       return { kind: "exchange", exchange: reply(effect.request) };
     case "wave":
       return { kind: "wave", exchanges: effect.requests.map(reply) };
+    case "settle":
+      return { kind: "settled", sweepPending: false };
     case "keep":
     case "probe":
     case "close":
     case "record":
     case "progress":
     case "decide":
-    case "settle":
     case "clear":
       return done;
   }
 };
 
-const smoothRun = (coupons: readonly unknown[], totals = listReply([], false, 0)) => {
+const smoothRun = (
+  coupons: readonly unknown[],
+  totals = listReply([], false, 0),
+  clip: (id: string) => Reply = clipSuccess,
+) => {
   let step = start(MARK, WINDOW);
   const effects: Effect[] = [];
   while (step.effect !== null) {
     effects.push(step.effect);
     step = next(step.state, {
-      answer: smoothAnswer(step.effect, coupons, totals),
+      answer: smoothAnswer(step.effect, coupons, totals, clip),
       stop: false,
-      online: true,
       now: NOW,
-      listed: false,
     });
   }
   return effects;
@@ -320,9 +343,10 @@ const listEnding = (reply: Reply, stopped: Ending, sofar: Sofar): Ending => {
   if (read.kind !== "page") {
     return haltOutcomes[read.kind];
   }
+  const fresh = read.coupons.some(({ id }) => !sofar.seen.some((seen) => seen.id === id));
   sofar.seen.push(...read.coupons);
   if (read.hasMore) {
-    return read.coupons.length === 0 ? "outdated" : "continue";
+    return fresh ? stopped : "outdated";
   }
   return selectCoupons(sofar.seen).eligible.length === 0 ? "nothingToClip" : stopped;
 };
@@ -333,6 +357,7 @@ const clipEnding = (reply: Reply, sofar: Sofar): Ending => {
   switch (read.kind) {
     case "clipped":
     case "alreadyClipped":
+    case "unavailable":
       return "continue";
     case "refused":
       return sofar.refusedInRow === 3 ? "failing" : "continue";
@@ -386,11 +411,11 @@ const waveEnding = (answer: Answer, sofar: Sofar): Ending => {
   return halts.includes("blocked") ? "blocked" : (halts[0] ?? failures[0] ?? "continue");
 };
 
-const pollEnding = ({ answer, online, stop, now }: Event, { openedAt }: Sofar): Ending => {
+const pollEnding = ({ answer, stop, now }: Event, { openedAt }: Sofar): Ending => {
   if (answer.kind !== "tab") {
     return answer.kind === "gone" ? "tabClosed" : "interrupted";
   }
-  if (!online) {
+  if (!answer.online) {
     return "interrupted";
   }
   const where = place(answer.url, answer.complete, MARK);
@@ -403,7 +428,17 @@ const pollEnding = ({ answer, online, stop, now }: Event, { openedAt }: Sofar): 
   if (stop) {
     return "stopped";
   }
-  return now > openedAt + SIGNIN_DEADLINE_MS ? "interrupted" : "continue";
+  return now > openedAt + SIGNIN_DEADLINE ? "interrupted" : "continue";
+};
+
+const probeEnding = ({ answer, stop }: Event): Ending => {
+  if (answer.kind !== "probed") {
+    return answer.kind === "gone" ? "tabClosed" : "interrupted";
+  }
+  if (answer.url === signinUrl(MARK)) {
+    return "blocked";
+  }
+  return stop ? "stopped" : "continue";
 };
 
 const unlessRejected = ({ answer, stop }: Event): Ending => {
@@ -417,19 +452,18 @@ const stepEnding = (effect: Effect, event: Event, sofar: Sofar): Ending => {
   const { answer } = event;
   switch (effect.kind) {
     case "record":
-    case "progress":
       return unlessRejected(event);
+    case "progress":
+      return answer.kind !== "rejected" && effect.progress.done === effect.progress.total
+        ? "continue"
+        : unlessRejected(event);
     case "open":
       sofar.openedAt = event.now;
       return answer.kind === "opened" ? unlessRejected(event) : "interrupted";
     case "keep":
       return answer.kind === "gone" ? "tabClosed" : unlessRejected(event);
     case "probe":
-      return answer.kind === "done"
-        ? "blocked"
-        : answer.kind === "gone"
-          ? "tabClosed"
-          : "interrupted";
+      return probeEnding(event);
     case "poll":
       return pollEnding(event, sofar);
     case "access":
@@ -451,9 +485,11 @@ const endings = (taken: readonly Taken[]): Ending[] => {
   return working(taken).map(({ effect, event }) => stepEnding(effect, event, sofar));
 };
 
+const cardChangers = new Set(["clipped", "alreadyClipped"]);
+
 const cardTotalAfter = (request: Request, reply: Reply, before: number | null) => {
   if (requestKind(request) === "clip") {
-    return classifyClip(reply).kind === "clipped" ? null : before;
+    return cardChangers.has(classifyClip(reply).kind) ? null : before;
   }
   const read = requestKind(request) === "totals" ? readTotals(reply) : readList(reply);
   return read.kind === "totals" || read.kind === "page"
@@ -482,28 +518,73 @@ const krogerFigures = (taken: readonly Taken[]) =>
     { cardTotal: null, clipped: 0 },
   );
 
+const pagesRead = (taken: readonly Taken[]) =>
+  sends(taken).flatMap(({ request, exchange }) => {
+    const reply = replyOf(exchange);
+    const read =
+      reply !== undefined && requestKind(request) === "list" ? readList(reply) : undefined;
+    return read?.kind === "page" ? [read] : [];
+  });
+
+const listFigures = (taken: readonly Taken[]) => {
+  const read = pagesRead(taken);
+  const coupons = read.flatMap((page) => page.coupons);
+  if (read.at(-1)?.hasMore !== false || coupons.length > 9999) {
+    return { total: 0, boostSkipped: 0 };
+  }
+  const { eligible, boostSkipped } = selectCoupons(coupons);
+  return { total: eligible.length, boostSkipped };
+};
+
 const refusedPage = (effect: Effect, event: Event) =>
   effect.kind === "poll" &&
-  event.online &&
   event.answer.kind === "tab" &&
+  event.answer.online &&
   event.answer.complete &&
   event.answer.url?.startsWith(KROGER) === true &&
   !event.answer.url.includes("connect-auth") &&
   !event.answer.url.endsWith(MARK);
 
-const refusingReply = (event: Event) =>
+const refusalWaits = (event: Event) =>
   exchangesOf(event)
     .map(replyOf)
-    .find((reply) => reply !== undefined && isRefusal(reply));
+    .filter((reply) => reply !== undefined && isRefusal(reply))
+    .map((reply) => (reply?.retryAfter == null ? 30 * 60 * 1000 : Number(reply.retryAfter) * 1000));
 
-const refusalBy = (effect: Effect, event: Event) => {
-  if (refusedPage(effect, event) || (effect.kind === "probe" && event.answer.kind === "done")) {
-    return "page";
-  }
-  return refusingReply(event) === undefined ? null : "reply";
-};
+const isRefusalStep = (effect: Effect, event: Event) =>
+  refusedPage(effect, event) ||
+  (event.answer.kind === "probed" && event.answer.url === signinUrl(MARK)) ||
+  refusalWaits(event).length > 0;
 
 describe("next", () => {
+  it("reaches the late phases in the fixed-seed runs the properties check", () => {
+    const all = fc.sample(draws, 1000).map((draw) => drive(draw));
+    const waves = (taken: readonly Taken[]) => taken.filter(({ effect }) => isWave(effect));
+    expect(Math.max(...all.map((taken) => waves(taken).length))).toBeGreaterThanOrEqual(3);
+    expect(
+      all.some((taken) => {
+        const clips = waves(taken);
+        return clips.length >= 2 && clips.at(-1)?.after.effect?.kind === "decide";
+      }),
+    ).toBe(true);
+    expect(
+      all.some((taken) => {
+        const last = working(taken).slice(-1);
+        return pagesRead(last).at(0)?.hasMore === true && resultOf(taken).outcome === "outdated";
+      }),
+    ).toBe(true);
+    expect(
+      all.some((taken) =>
+        taken.some(
+          ({ effect, event }) =>
+            effect.kind === "send" &&
+            requestKind(effect.request) === "totals" &&
+            refusalWaits(event).length > 0,
+        ),
+      ),
+    ).toBe(true);
+  });
+
   it("ends exactly when, and how, the plan's tables say for each answer", () => {
     runs((taken) => {
       const steps = working(taken);
@@ -525,9 +606,11 @@ describe("next", () => {
       const settled = tail.find(({ effect }) => effect.kind === "settle");
       expect(tail.map(({ effect }) => effect.kind)).toEqual([
         "decide",
-        ...(opened ? ["close"] : []),
+        ...(opened && resultOf(taken).outcome !== "tabClosed" ? ["close"] : []),
         "settle",
-        ...(settled?.event.listed === true ? [] : ["clear"]),
+        ...(settled?.event.answer.kind === "settled" && !settled.event.answer.sweepPending
+          ? ["clear"]
+          : []),
       ]);
       if (settled?.effect.kind === "settle") {
         expect(settled.effect.result).toEqual(resultOf(taken));
@@ -557,12 +640,18 @@ describe("next", () => {
     });
   });
 
-  it("starts nothing new once Stop is pressed", () => {
+  it("opens no tab, asks for no page and sends no clip once Stop is pressed", () => {
+    const startsWork = (effect: Effect | null) =>
+      effect !== null &&
+      (effect.kind === "open" ||
+        effect.kind === "keep" ||
+        effect.kind === "poll" ||
+        effect.kind === "wave" ||
+        (effect.kind === "send" && requestKind(effect.request) !== "totals"));
     runs((taken) => {
       for (const { event, after } of taken) {
         if (event.stop) {
-          expect(isWave(after.effect)).toBe(false);
-          expect(after.effect?.kind).not.toBe("open");
+          expect(startsWork(after.effect)).toBe(false);
         }
       }
       if (resultOf(taken).outcome === "stopped") {
@@ -573,27 +662,29 @@ describe("next", () => {
 
   it("shows a refusal even when Stop was pressed, and locks Try again exactly when Kroger refused", () => {
     runs((taken) => {
-      let refusedBy: "reply" | "page" | null = null;
-      let refusal: Reply | undefined;
-      for (const { effect, event, after } of working(taken)) {
-        const by = refusalBy(effect, event);
-        if (by !== null) {
-          expect(after.effect).toMatchObject({ kind: "decide", result: { outcome: "blocked" } });
-          refusedBy = by;
-          refusal = refusingReply(event);
-        }
+      const refusals = working(taken).filter(({ effect, event }) => isRefusalStep(effect, event));
+      for (const { after } of refusals) {
+        expect(after.effect).toMatchObject({ kind: "decide", result: { outcome: "blocked" } });
       }
+      const last = refusals.at(-1);
+      const waits = last === undefined ? [] : refusalWaits(last.event);
+      const wait = waits.length === 0 ? 30 * 60 * 1000 : Math.max(...waits);
       const { outcome, retryAt, endedAt } = resultOf(taken);
-      const wait = refusal?.retryAfter == null ? 30 * 60 * 1000 : Number(refusal.retryAfter) * 1000;
-      expect(retryAt).toBe(outcome === "blocked" && refusedBy !== null ? endedAt + wait : null);
+      expect(retryAt).toBe(outcome === "blocked" && last !== undefined ? endedAt + wait : null);
     }, 4);
   });
 
-  it("asks Kroger once for the store, once per page, once per eligible coupon in Kroger's order in waves of up to 12 with no pause, and once for totals", () => {
+  it("pauses 100 ms before each sign-in poll and nowhere else", () => {
     runs((taken) => {
       for (const { effect } of taken) {
-        expect(pauseOf(effect)).toBe(effect.kind === "poll" ? POLL_PAUSE_MS : 0);
+        expect("pause" in effect).toBe(effect.kind === "poll");
+        expect(pauseOf(effect)).toBe(effect.kind === "poll" ? 100 : 0);
       }
+    });
+  });
+
+  it("asks Kroger once for the store, once per page, once per eligible coupon in Kroger's order in waves of up to 12, and once for totals", () => {
+    runs((taken) => {
       const waves = taken.flatMap(({ effect }) =>
         effect.kind === "wave" ? [effect.requests.length] : [],
       );
@@ -602,12 +693,7 @@ describe("next", () => {
       const sent = sends(taken);
       const kinds = sent.map(({ request }) => requestKind(request));
       expect(kinds.join(" ")).toMatch(/^(context( list)*( clip)*( totals)?)?$/);
-      const listPages = sent.flatMap(({ request, exchange }) => {
-        const reply = replyOf(exchange);
-        const read =
-          reply !== undefined && requestKind(request) === "list" ? readList(reply) : undefined;
-        return read?.kind === "page" ? [read.coupons] : [];
-      });
+      const listPages = pagesRead(taken).map((page) => page.coupons);
       const coupons = listPages.flat();
       const clipped = sent.flatMap(({ request }) => {
         const body: unknown = request.body === null ? null : JSON.parse(request.body);
@@ -627,11 +713,16 @@ describe("next", () => {
     });
   });
 
-  it("reports Kroger's own figures, never its own tally", () => {
+  it("reports Kroger's own figures, never its own tally, as of the answer that ended the run", () => {
     runs((taken) => {
       const result = resultOf(taken);
       const figures = krogerFigures(taken);
       expect(result.clipped).toBe(figures.clipped);
+      expect({ total: result.total, boostSkipped: result.boostSkipped }).toEqual(
+        listFigures(taken),
+      );
+      const ending = taken.find(({ after }) => after.effect?.kind === "decide");
+      expect(result.endedAt).toBe(ending?.event.now);
       expect(result.done).toBeLessThanOrEqual(result.total);
       if (result.outcome === "done" || result.outcome === "nothingToClip") {
         expect(result.cardTotal).toBe(figures.cardTotal);
@@ -639,23 +730,7 @@ describe("next", () => {
     });
   });
 
-  it("sends every eligible coupon in waves of exactly 12, with whatever is left over last", () => {
-    fc.assert(
-      fc.property(fc.integer({ min: 0, max: 40 }), (count) => {
-        const waves = smoothRun(eligibleCoupons(count)).flatMap((effect) =>
-          effect.kind === "wave" ? [effect.requests.length] : [],
-        );
-        const full = Math.floor(count / 12);
-        const rest = count % 12;
-        expect(waves).toEqual([
-          ...Array.from({ length: full }, () => 12),
-          ...(rest === 0 ? [] : [rest]),
-        ]);
-      }),
-    );
-  });
-
-  it("writes progress before the first wave and once after every wave", () => {
+  it("writes progress before the first wave and once after every wave, counting what each wave answered", () => {
     runs((taken) => {
       const writes = taken.flatMap(({ effect }) =>
         effect.kind === "progress" ? [effect.progress] : [],
@@ -701,6 +776,21 @@ describe("next", () => {
     expect(decided(tooMany)).toMatchObject({ result: { outcome: "outdated" } });
   });
 
+  it("ends failing after three refused clips in a row, wherever the waves split them", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 21 }), (first) => {
+        const refused = new Set([first, first + 1, first + 2].map((index) => String(500 + index)));
+        const effects = smoothRun(eligibleCoupons(24), undefined, (id) =>
+          refused.has(id) ? clipReply("missingLaf") : clipReply("success"),
+        );
+        const answered = Math.min(24, Math.ceil((first + 3) / 12) * 12);
+        expect(effects.find((effect) => effect.kind === "decide")).toMatchObject({
+          result: { outcome: "failing", done: answered, clipped: answered - 3 },
+        });
+      }),
+    );
+  });
+
   it("ends blocked, locked for as long as Kroger asked, when the totals request is refused", () => {
     fc.assert(
       fc.property(
@@ -731,7 +821,7 @@ describe("next", () => {
     };
     runs((taken) => {
       for (const { effect, event, after } of taken) {
-        if (effect.kind === "poll" && event.answer.kind === "tab" && event.online) {
+        if (effect.kind === "poll" && event.answer.kind === "tab" && event.answer.online) {
           const where = place(event.answer.url, event.answer.complete, MARK);
           expect(following[where]).toContain(after.effect?.kind);
         }

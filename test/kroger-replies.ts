@@ -5,12 +5,20 @@ import type { Exchange } from "../src/transport.ts";
 import { clipReply, html, json, listBody, preferences } from "./replies.ts";
 
 const couponArb = fc.record({
-  id: fc.constantFrom("101", "102", "103", "104", "105", "106", "107", "108"),
+  id: fc.integer({ min: 101, max: 200 }).map(String),
   addedToCard: fc.constantFrom(false, false, false, true),
   canBeAddedToCard: fc.constantFrom(true, true, true, false),
   specialSavings: fc.constantFrom([], [{ name: "BME" }], [{ name: "CL" }]),
   savings: fc.integer({ min: 0, max: 50 }),
 });
+
+const repeated = {
+  id: "100",
+  addedToCard: false,
+  canBeAddedToCard: true,
+  specialSavings: [],
+  savings: 1,
+};
 
 export const listReply = (coupons: readonly unknown[], hasMore: boolean, cardTotal: number) => {
   const body = listBody(coupons, hasMore);
@@ -58,19 +66,25 @@ const goodReply = (request: Request): fc.Arbitrary<Reply> => {
     return fc.constant(contextReply);
   }
   if (request.path.includes("clip-unclip")) {
-    return fc.constantFrom(
-      clipReply("success"),
-      clipReply("success"),
-      clipReply("alreadyAdded"),
-      clipReply("notAvailable"),
-      clipReply("notAvailable"),
-      json(422, {
-        errors: {
-          reason: "This card already been loaded with maximum number of coupons.",
-          code: "TooManyCouponsOnCard",
-          statusCode: 422,
-        },
-      }),
+    return fc.oneof(
+      {
+        weight: 40,
+        arbitrary: fc.constantFrom(
+          clipReply("success"),
+          clipReply("success"),
+          clipReply("alreadyAdded"),
+          clipReply("notAvailable"),
+        ),
+      },
+      fc.constant(
+        json(422, {
+          errors: {
+            reason: "This card already been loaded with maximum number of coupons.",
+            code: "TooManyCouponsOnCard",
+            statusCode: 422,
+          },
+        }),
+      ),
     );
   }
   if (request.path.includes("page.size=1&")) {
@@ -80,10 +94,11 @@ const goodReply = (request: Request): fc.Arbitrary<Reply> => {
     {
       weight: 20,
       arbitrary: fc
-        .tuple(fc.array(couponArb, { maxLength: 8 }), fc.boolean(), cardTotalArb)
+        .tuple(fc.array(couponArb, { maxLength: 40, size: "max" }), fc.boolean(), cardTotalArb)
         .map(([coupons, more, value]) => listReply(coupons, more && coupons.length > 0, value)),
     },
     { weight: 1, arbitrary: cardTotalArb.map((value) => listReply([], true, value)) },
+    { weight: 2, arbitrary: cardTotalArb.map((value) => listReply([repeated], true, value)) },
   );
 };
 

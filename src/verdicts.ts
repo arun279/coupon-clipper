@@ -4,7 +4,7 @@ import type { Exchange, FailureCause } from "./transport.ts";
 
 const FAILED_CLIPS_LIMIT = 3;
 
-type Counted = "clipped" | "alreadyClipped" | "refused";
+type Counted = "clipped" | "alreadyClipped" | "unavailable" | "refused";
 
 export type Halt = Exclude<ClipReply, { kind: Counted }>;
 
@@ -45,17 +45,15 @@ export const unanswered = (exchange: Exclude<Exchange, { kind: "reply" }>, now: 
 interface Tally {
   progress: Progress;
   failedInRow: number;
-  halt: Halt | null;
+  halts: readonly Halt[];
   failure: FailureCause | null;
 }
 
-const haltedBy = (tally: Tally, halt: Halt): Tally =>
-  tally.halt === null || (halt.kind === "blocked" && tally.halt.kind !== "blocked")
-    ? { ...tally, halt }
-    : tally;
+const haltedBy = (tally: Tally, halt: Halt): Tally => ({ ...tally, halts: [...tally.halts, halt] });
 
 const counted = (tally: Tally, kind: Counted): Tally => {
   const clipped = kind === "clipped";
+  const cardChanged = clipped || kind === "alreadyClipped";
   const failedInRow = kind === "refused" ? tally.failedInRow + 1 : 0;
   const next = {
     ...tally,
@@ -64,7 +62,7 @@ const counted = (tally: Tally, kind: Counted): Tally => {
       ...tally.progress,
       done: tally.progress.done + 1,
       clipped: tally.progress.clipped + (clipped ? 1 : 0),
-      cardTotal: clipped ? null : tally.progress.cardTotal,
+      cardTotal: cardChanged ? null : tally.progress.cardTotal,
     },
   };
   return failedInRow >= FAILED_CLIPS_LIMIT ? haltedBy(next, { kind: "failing" }) : next;
@@ -78,14 +76,24 @@ const tallied = (tally: Tally, exchange: Exchange): Tally => {
     return { ...tally, failure: tally.failure ?? exchange.cause };
   }
   const read = classifyClip(exchange.reply);
-  return read.kind === "clipped" || read.kind === "alreadyClipped" || read.kind === "refused"
+  return read.kind === "clipped" ||
+    read.kind === "alreadyClipped" ||
+    read.kind === "unavailable" ||
+    read.kind === "refused"
     ? counted(tally, read.kind)
     : haltedBy(tally, read);
 };
 
-const waveEnding = ({ halt, failure }: Tally, now: number) => {
-  if (halt !== null) {
-    return halted(halt, now);
+const waveEnding = ({ halts, failure }: Tally, now: number): Ending | null => {
+  const waits = halts.flatMap((halt) =>
+    halt.kind === "blocked" ? [retryAt(halt.retryAfter, now)] : [],
+  );
+  if (waits.length > 0) {
+    return { outcome: "blocked", retryAt: Math.max(...waits) };
+  }
+  const [first] = halts;
+  if (first !== undefined) {
+    return halted(first, now);
   }
   return failure === null ? null : failed(failure);
 };
@@ -99,7 +107,7 @@ export const tallyWave = (
   const tally = exchanges.reduce<Tally>(tallied, {
     progress,
     failedInRow,
-    halt: null,
+    halts: [],
     failure: null,
   });
   return {

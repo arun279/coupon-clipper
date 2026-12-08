@@ -1,10 +1,10 @@
-import type { Coupon } from "./kroger.ts";
+import { type Coupon, retryAt } from "./kroger.ts";
 import type { Request, StoreHeaders } from "./requests.ts";
 import type { Outcome, Progress, Result } from "./state.ts";
 import type { Exchange } from "./transport.ts";
-import { type Ending, halted } from "./verdicts.ts";
+import type { Ending } from "./verdicts.ts";
 
-export const POLL_PAUSE_MS = 100;
+const POLL_PAUSE_MS = 100;
 
 export type Effect =
   | { kind: "record" }
@@ -24,7 +24,9 @@ export type Answer =
   | { kind: "rejected" }
   | { kind: "gone" }
   | { kind: "opened"; tabId: number }
-  | { kind: "tab"; url: string | undefined; complete: boolean }
+  | { kind: "tab"; url: string | undefined; complete: boolean; online: boolean }
+  | { kind: "probed"; url: string | undefined }
+  | { kind: "settled"; sweepPending: boolean }
   | { kind: "access"; granted: boolean }
   | { kind: "exchange"; exchange: Exchange }
   | { kind: "wave"; exchanges: readonly Exchange[] };
@@ -32,9 +34,7 @@ export type Answer =
 export interface Event {
   answer: Answer;
   stop: boolean;
-  online: boolean;
   now: number;
-  listed: boolean;
 }
 
 export type WorkPhase =
@@ -114,11 +114,11 @@ export const poll = (state: Working) =>
 export const untilStop = (state: Working, event: Event, then: () => Step) =>
   event.stop ? decide(state, "stopped", event.now) : then();
 
-export const finish = (state: Working, { outcome, retryAt }: Ending, now: number) =>
-  decide(state, outcome, now, retryAt);
+export const finish = (state: Working, ending: Ending, now: number) =>
+  decide(state, ending.outcome, now, ending.retryAt);
 
 export const refused = (state: Working, now: number) =>
-  finish(state, halted({ kind: "blocked", retryAfter: null }, now), now);
+  decide(state, "blocked", now, retryAt(null, now));
 
 export const lost = (state: Working, answer: Answer, now: number) =>
   decide(state, answer.kind === "gone" ? "tabClosed" : "interrupted", now);
