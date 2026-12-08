@@ -3,7 +3,7 @@ import { isObject, isWhole } from "./shape.ts";
 export type Message = { type: "hello" } | { type: "clip"; windowId: number } | { type: "stop" };
 
 export const parseMessage = (payload: unknown): Message | undefined => {
-  if (!isObject(payload) || Array.isArray(payload)) {
+  if (!isObject(payload)) {
     return undefined;
   }
   const { type, windowId } = payload;

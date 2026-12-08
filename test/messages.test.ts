@@ -8,29 +8,35 @@ const messages = fc.oneof(
   fc.constant({ type: "stop" }),
   windowId.map((id) => ({ type: "clip", windowId: id })),
 );
+const types = fc.constantFrom("hello", "stop", "clip");
+const nearMisses = fc.oneof(
+  fc.anything(),
+  fc.record(
+    {
+      type: fc.oneof(types, types, fc.mixedCase(types), fc.anything()),
+      windowId: fc.oneof(windowId, fc.anything()),
+      extra: fc.anything(),
+    },
+    { requiredKeys: [], noNullPrototype: true },
+  ),
+);
 
 describe("parseMessage", () => {
-  it("accepts exactly the three messages the popup sends", () => {
+  it("accepts the three messages the popup sends", () => {
     fc.assert(
       fc.property(messages, (message) => {
-        expect(parseMessage(structuredClone(message))).toEqual(message);
+        expect(parseMessage(message)).toStrictEqual(message);
       }),
     );
   });
 
-  it("rejects any extra field", () => {
+  it("rejects any extra field, whatever its name", () => {
     fc.assert(
       fc.property(messages, fc.string(), fc.anything(), (message, key, value) => {
         fc.pre(!Object.hasOwn(message, key));
         expect(parseMessage({ ...message, [key]: value })).toBeUndefined();
       }),
     );
-  });
-
-  it("rejects a message missing a field", () => {
-    expect(parseMessage({})).toBeUndefined();
-    expect(parseMessage({ type: "clip" })).toBeUndefined();
-    expect(parseMessage({ windowId: 1 })).toBeUndefined();
   });
 
   it("rejects a clip without a whole, non-negative window id", () => {
@@ -47,17 +53,12 @@ describe("parseMessage", () => {
     );
   });
 
-  it("passes nothing through that it was not sent", () => {
+  it("returns nothing, or exactly what it was sent", () => {
     fc.assert(
-      fc.property(fc.anything(), (payload) => {
+      fc.property(nearMisses, (payload) => {
         const message = parseMessage(payload);
-        if (message !== undefined) {
-          expect(payload).toEqual(message);
-        }
+        expect(message === undefined ? payload : message).toStrictEqual(payload);
       }),
     );
-    expect(parseMessage(Object.assign([], { type: "hello" }))).toBeUndefined();
-    expect(parseMessage({ type: "start" })).toBeUndefined();
-    expect(parseMessage({ type: "hello", windowId: 1 })).toBeUndefined();
   });
 });
