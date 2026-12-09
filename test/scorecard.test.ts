@@ -7,7 +7,9 @@ import {
   floorPct,
   formatScorecard,
   measureSerializedBytes,
+  parseBundleSummary,
   parseMetricFloor,
+  summarizeBundle,
   summarizeCoverage,
   summarizeMutation,
 } from "../scripts/scorecard.ts";
@@ -153,6 +155,38 @@ describe("parseMetricFloor", () => {
   });
 });
 
+describe("summarizeBundle and parseBundleSummary", () => {
+  it("summarizes valid SizeReport results and rejects missing zip or malformed JSON", () => {
+    expect(
+      summarizeBundle({
+        measurements: [
+          { path: "dist/background.js", bytes: 20_000, limitBytes: 32_000, ok: true },
+          { path: "coupon-clipper.zip", bytes: 29_000, limitBytes: 35_000, ok: true },
+        ],
+        problems: [],
+        ok: true,
+      }),
+    ).toEqual({ files: 2, zipBytes: 29_000, zipLimitBytes: 35_000, ok: true });
+    expect(summarizeBundle({ measurements: [], problems: [], ok: true })).toBeUndefined();
+    expect(
+      summarizeBundle({
+        measurements: [{ path: "dist/background.js", bytes: 20_000, limitBytes: 32_000, ok: true }],
+        problems: [],
+        ok: true,
+      }),
+    ).toBeUndefined();
+
+    const valid = { files: 10, zipBytes: 29_000, zipLimitBytes: 35_000, ok: true };
+    expect(parseBundleSummary(JSON.stringify(valid))).toEqual(valid);
+    expect(parseBundleSummary("")).toBeUndefined();
+    expect(parseBundleSummary("{bad")).toBeUndefined();
+    expect(parseBundleSummary(JSON.stringify({ ...valid, files: 0 }))).toBeUndefined();
+    expect(parseBundleSummary(JSON.stringify({ ...valid, zipBytes: -1 }))).toBeUndefined();
+    expect(parseBundleSummary(JSON.stringify({ ...valid, zipLimitBytes: 0 }))).toBeUndefined();
+    expect(parseBundleSummary(JSON.stringify({ ...valid, ok: "yes" }))).toBeUndefined();
+  });
+});
+
 describe("formatScorecard", () => {
   const passing = {
     sha: "89ae88b1234567890",
@@ -162,6 +196,7 @@ describe("formatScorecard", () => {
     modelResult: "success",
     coverage: { files: 10, lowestPct: COVERAGE_MINIMUM, lowestFile: "src/state.ts" },
     mutation: { files: 10, lowestPct: MUTATION_MINIMUM, lowestFile: "scripts/tlc-verdict.ts" },
+    bundle: { files: 10, zipBytes: 29_633, zipLimitBytes: 35_000, ok: true },
     worstCaseStateBytes: WORST_CASE_STATE_LIMIT - 1,
   };
 
@@ -176,6 +211,7 @@ describe("formatScorecard", () => {
         "| --- | --- | --- | --- |",
         "| Vitest coverage | 100.00% min (src/state.ts, 10 files) | 100% per file | pass |",
         "| Stryker mutation | 90.00% min (scripts/tlc-verdict.ts, 10 files) | >= 90% per file | pass |",
+        "| Bundle & zip size | 29633 B zip (10 artifacts) | <= 35000 B zip, all <= budget | pass |",
         "| Stored state worst-case | 999 B | < 1000 B | pass |",
         "| TLA+ formal model | passed (all configs, properties, actions) | 100% pass, 0 unfired | pass |",
         "| Security | passed (0 findings) | 0 findings | pass |",
@@ -207,6 +243,19 @@ describe("formatScorecard", () => {
     const missingMutation = formatScorecard({ ...passing, mutation: undefined });
     expect(missingMutation.ok).toBe(false);
     expect(missingMutation.body).toContain("| Stryker mutation | n/a | >= 90% per file | FAIL |");
+
+    const missingBundle = formatScorecard({ ...passing, bundle: undefined });
+    expect(missingBundle.ok).toBe(false);
+    expect(missingBundle.body).toContain("| Bundle & zip size | n/a | all <= budget | FAIL |");
+
+    const overBundle = formatScorecard({
+      ...passing,
+      bundle: { files: 10, zipBytes: 35_001, zipLimitBytes: 35_000, ok: true },
+    });
+    expect(overBundle.ok).toBe(false);
+    expect(overBundle.body).toContain(
+      "| Bundle & zip size | 35001 B zip (10 artifacts) | <= 35000 B zip, all <= budget | FAIL |",
+    );
 
     const invalidState = formatScorecard({ ...passing, worstCaseStateBytes: undefined });
     expect(invalidState.ok).toBe(false);
@@ -261,6 +310,12 @@ describe("scorecard CLI scripts", () => {
         SECURITY_RESULT: "success",
         MODEL_RESULT: "success",
         COVERAGE_JSON: JSON.stringify({ files: 10, lowestPct: 100, lowestFile: "src/a.ts" }),
+        BUNDLE_JSON: JSON.stringify({
+          files: 10,
+          zipBytes: 29_633,
+          zipLimitBytes: 35_000,
+          ok: true,
+        }),
         MUTATION_JSON: JSON.stringify({ files: 10, lowestPct: 95, lowestFile: "src/a.ts" }),
         OUTPUT_FILE: outFile,
         GITHUB_OUTPUT: ghOut,

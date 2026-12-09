@@ -1,0 +1,12 @@
+[
+  { "path": "dist/background.js", "limit": "32000 B" },
+  { "path": "dist/popup.js", "limit": "16000 B" },
+  { "path": "dist/popup.css", "limit": "6000 B" },
+  { "path": "dist/popup.html", "limit": "14000 B" },
+  { "path": "dist/manifest.json", "limit": "900 B" },
+  { "path": "dist/icons/icon-16.png", "limit": "300 B" },
+  { "path": "dist/icons/icon-32.png", "limit": "1500 B" },
+  { "path": "dist/icons/icon-48.png", "limit": "2200 B" },
+  { "path": "dist/icons/icon-128.png", "limit": "8000 B" },
+  { "path": "coupon-clipper.zip", "limit": "35000 B" }
+]

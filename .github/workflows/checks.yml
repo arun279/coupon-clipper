@@ -13,6 +13,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       coverage: ${{ steps.metrics.outputs.summary }}
+      bundle: ${{ steps.bundle.outputs.summary }}
     permissions:
       contents: read
     steps:
@@ -26,6 +27,9 @@ jobs:
       - id: metrics
         if: ${{ !cancelled() }}
         run: node scripts/emit-metrics.ts coverage
+      - id: bundle
+        if: ${{ !cancelled() }}
+        run: node scripts/emit-metrics.ts bundle
       - if: github.event_name == 'push'
         run: pnpm fuzz
 
@@ -130,6 +134,7 @@ jobs:
           SECURITY_RESULT: ${{ needs.security.result }}
           MODEL_RESULT: ${{ needs.model.result }}
           COVERAGE_JSON: ${{ needs.gates.outputs.coverage }}
+          BUNDLE_JSON: ${{ needs.gates.outputs.bundle }}
           MUTATION_JSON: ${{ needs.mutation.outputs.mutation }}
           OUTPUT_FILE: ${{ runner.temp }}/scorecard.md
         run: node scripts/render-scorecard.ts

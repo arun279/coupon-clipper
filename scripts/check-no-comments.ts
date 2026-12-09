@@ -5,7 +5,13 @@ import { TokenType, tokenize } from "@csstools/css-tokenizer";
 import { parseSync } from "oxc-parser";
 import { type DefaultTreeAdapterTypes, parse as parseHtml } from "parse5";
 import { CST, Lexer } from "yaml";
-import { cfgComments, lineComments, rcComments, tlaComments } from "./comment-counters.ts";
+import {
+  cfgComments,
+  lineComments,
+  pngComments,
+  rcComments,
+  tlaComments,
+} from "./comment-counters.ts";
 
 type CountComments = (source: string, path: string) => number;
 
@@ -83,23 +89,35 @@ const counters: Record<string, CountComments> = {
   ".shellcheckrc": rcComments,
 };
 
+const binaryCounters: Record<string, (bytes: Uint8Array) => number> = {
+  ".png": pngComments,
+};
+
 const markdown = new Set([".md", ".mdx", ".markdown"]);
+
+const runCounter = (measure: () => number): string | undefined => {
+  try {
+    const found = measure();
+    return found > 0 ? `${String(found)} comment(s)` : undefined;
+  } catch (error) {
+    return `could not be parsed (${error instanceof Error ? error.message : String(error)})`;
+  }
+};
 
 const problemIn = (path: string): string | undefined => {
   const type = extname(path) || basename(path);
   if (markdown.has(type)) {
     return "Markdown files are not allowed; project documentation lives outside the repository";
   }
+  const binaryCount = binaryCounters[type];
+  if (binaryCount !== undefined) {
+    return runCounter(() => binaryCount(readFileSync(path)));
+  }
   const count = counters[type];
   if (count === undefined) {
     return `no comment check exists for "${type}" files; add one to scripts/check-no-comments.ts`;
   }
-  try {
-    const found = count(readFileSync(path, "utf8"), path);
-    return found > 0 ? `${String(found)} comment(s)` : undefined;
-  } catch (error) {
-    return `could not be parsed (${error instanceof Error ? error.message : String(error)})`;
-  }
+  return runCounter(() => count(readFileSync(path, "utf8"), path));
 };
 
 const problems = execFileSync("git", ["ls-files", "-z"])

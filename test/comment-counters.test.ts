@@ -1,6 +1,12 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { cfgComments, lineComments, rcComments, tlaComments } from "../scripts/comment-counters.ts";
+import {
+  cfgComments,
+  lineComments,
+  pngComments,
+  rcComments,
+  tlaComments,
+} from "../scripts/comment-counters.ts";
 
 const module = (body: string) => `---- MODULE Clipper ----\nEXTENDS Naturals\n${body}\n====\n`;
 
@@ -94,5 +100,61 @@ describe("rcComments", () => {
       }),
     );
     expect(rcComments("enable=all\ndisable=SC2250 # why\n  # x")).toBe(2);
+  });
+});
+
+const pngChunk = (type: string, data: Uint8Array): Buffer => {
+  const out = Buffer.alloc(12 + data.length);
+  out.writeUInt32BE(data.length, 0);
+  out.write(type, 4, 4, "ascii");
+  Buffer.from(data).copy(out, 8);
+  return out;
+};
+
+const buildPng = (chunks: readonly Buffer[]): Buffer =>
+  Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ...chunks]);
+
+describe("pngComments", () => {
+  it("accepts clean PNGs and counts tEXt, zTXt, and iTXt metadata chunks", () => {
+    const clean = buildPng([
+      pngChunk("IHDR", new Uint8Array(13)),
+      pngChunk("IEND", new Uint8Array()),
+    ]);
+    expect(pngComments(clean)).toBe(0);
+
+    const withText = buildPng([
+      pngChunk("IHDR", new Uint8Array(13)),
+      pngChunk("tEXt", Buffer.from("Comment\0hello")),
+      pngChunk("zTXt", Buffer.from("Note\0x")),
+      pngChunk("iTXt", Buffer.from("Author\0x")),
+      pngChunk("IEND", new Uint8Array()),
+    ]);
+    expect(pngComments(withText)).toBe(3);
+  });
+
+  it("rejects malformed PNG signatures, truncated chunks, missing IEND, and trailing bytes", () => {
+    expect(() => pngComments(new Uint8Array([1, 2, 3]))).toThrow("invalid PNG signature");
+    expect(() => pngComments(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]))).toThrow(
+      "invalid PNG signature",
+    );
+    const sig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect(() => pngComments(Buffer.concat([sig, Buffer.from([0, 0, 0, 1])]))).toThrow(
+      "truncated PNG chunk header",
+    );
+    const badLen = Buffer.alloc(12);
+    badLen.writeUInt32BE(99, 0);
+    badLen.write("IHDR", 4, 4, "ascii");
+    expect(() => pngComments(Buffer.concat([sig, badLen]))).toThrow("truncated PNG chunk payload");
+    expect(() => pngComments(buildPng([pngChunk("IHDR", new Uint8Array(13))]))).toThrow(
+      "missing IEND or trailing PNG bytes",
+    );
+    expect(() =>
+      pngComments(
+        Buffer.concat([
+          buildPng([pngChunk("IHDR", new Uint8Array(13)), pngChunk("IEND", new Uint8Array())]),
+          Buffer.from([0]),
+        ]),
+      ),
+    ).toThrow("missing IEND or trailing PNG bytes");
   });
 });

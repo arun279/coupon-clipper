@@ -1,5 +1,10 @@
 import { appendFileSync, writeFileSync } from "node:fs";
-import { formatScorecard, measureSerializedBytes, parseMetricFloor } from "./scorecard.ts";
+import {
+  formatScorecard,
+  measureSerializedBytes,
+  parseBundleSummary,
+  parseMetricFloor,
+} from "./scorecard.ts";
 import { worstCaseState } from "./state-fixture.ts";
 
 const report = formatScorecard({
@@ -10,6 +15,7 @@ const report = formatScorecard({
   modelResult: process.env.MODEL_RESULT ?? "missing",
   coverage: parseMetricFloor(process.env.COVERAGE_JSON ?? ""),
   mutation: parseMetricFloor(process.env.MUTATION_JSON ?? ""),
+  bundle: parseBundleSummary(process.env.BUNDLE_JSON ?? ""),
   worstCaseStateBytes: measureSerializedBytes(worstCaseState()),
 });
 

@@ -9,13 +9,21 @@ import {
   type TabWaitResult,
 } from "./run.ts";
 import { at } from "./shape.ts";
-import { advanceSweep, badge, parseState, type Result, type Stored, withSweep } from "./state.ts";
+import {
+  advanceSweep,
+  badge,
+  parseState,
+  type Result,
+  STORAGE_KEY,
+  type Stored,
+  withSweep,
+} from "./state.ts";
 import { type Browser, isTabId, probeTab, send, type TabId } from "./transport.ts";
 import { deadRunOutcome } from "./verdicts.ts";
 
 export const ALARM_NAME = "coupon-clipper";
 export const MIN_ALARM_SPACING_MS = 25_000;
-export const STORAGE_KEY = "state";
+export { STORAGE_KEY };
 
 export interface WorkerTab {
   readonly id?: number | undefined;

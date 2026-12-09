@@ -6,6 +6,8 @@
     "atlas",
     "autoDiscardable",
     "BME",
+    "IEND",
+    "IHDR",
     "Kroger",
     "kroger",
     "laf",
@@ -19,6 +21,7 @@
     "unclippable",
     "unclipped",
     "unstub",
+    "valuetext",
     "vitest"
   ],
   "ignorePaths": ["node_modules", "dist", "reports", "pnpm-lock.yaml", "test/fixtures/**"]

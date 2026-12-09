@@ -24,6 +24,7 @@ const ALLOWED_ACTION_STEP_KEYS = new Set([...ALLOWED_WORKFLOW_STEP_KEYS, "shell"
 
 const ALLOWED_NON_AGGREGATOR_STEP_IFS = new Map<string, string>([
   ["gates:node scripts/emit-metrics.ts coverage", expr("!cancelled()")],
+  ["gates:node scripts/emit-metrics.ts bundle", expr("!cancelled()")],
   ["gates:pnpm fuzz", "github.event_name == 'push'"],
   ["mutation:node scripts/emit-metrics.ts mutation", expr("!cancelled()")],
 ]);
@@ -75,6 +76,7 @@ const EXPECTED_SCORECARD_JOB = {
         SECURITY_RESULT: expr("needs.security.result"),
         MODEL_RESULT: expr("needs.model.result"),
         COVERAGE_JSON: expr("needs.gates.outputs.coverage"),
+        BUNDLE_JSON: expr("needs.gates.outputs.bundle"),
         MUTATION_JSON: expr("needs.mutation.outputs.mutation"),
         OUTPUT_FILE: `${expr("runner.temp")}/scorecard.md`,
       },

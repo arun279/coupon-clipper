@@ -16,12 +16,19 @@ const MUTATED_FILES = new Set([
   "src/verdicts.ts",
   "src/run.ts",
   "src/worker.ts",
+  "src/view.ts",
+  "src/popup.ts",
+  "src/popup-render.ts",
+  "src/background.ts",
+  "src/popup-page.ts",
   "scripts/mutation-score.ts",
   "scripts/comment-counters.ts",
   "scripts/tlc-verdict.ts",
   "scripts/scorecard.ts",
+  "scripts/size-budget.ts",
   "scripts/architecture.ts",
   "scripts/trace-format.ts",
+  "scripts/zip.ts",
 ]);
 
 const report: unknown = JSON.parse(readFileSync(REPORT, "utf8"));

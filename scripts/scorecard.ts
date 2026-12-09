@@ -1,12 +1,20 @@
 import { at, isAmount, isObject, isWhole } from "../src/shape.ts";
 import { parseState } from "../src/state.ts";
 import { scoreOf } from "./mutation-score.ts";
+import type { SizeReport } from "./size-budget.ts";
 import { COVERAGE_MINIMUM, MUTATION_MINIMUM, WORST_CASE_STATE_LIMIT } from "./thresholds.ts";
 
 export interface MetricFloor {
   readonly files: number;
   readonly lowestPct: number;
   readonly lowestFile: string;
+}
+
+export interface BundleSummary {
+  readonly files: number;
+  readonly zipBytes: number;
+  readonly zipLimitBytes: number;
+  readonly ok: boolean;
 }
 
 export interface ScorecardInput {
@@ -17,6 +25,7 @@ export interface ScorecardInput {
   readonly modelResult: string;
   readonly coverage: MetricFloor | undefined;
   readonly mutation: MetricFloor | undefined;
+  readonly bundle: BundleSummary | undefined;
   readonly worstCaseStateBytes: number | undefined;
 }
 
@@ -120,6 +129,43 @@ export const parseMetricFloor = (raw: string): MetricFloor | undefined => {
   return { files, lowestPct, lowestFile };
 };
 
+export const summarizeBundle = (report: SizeReport): BundleSummary | undefined => {
+  const zip = report.measurements.find((entry) => entry.path === "coupon-clipper.zip");
+  if (zip === undefined || report.measurements.length === 0) {
+    return undefined;
+  }
+  return {
+    files: report.measurements.length,
+    zipBytes: zip.bytes,
+    zipLimitBytes: zip.limitBytes,
+    ok: report.ok,
+  };
+};
+
+export const parseBundleSummary = (raw: string): BundleSummary | undefined => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  const files = at(parsed, "files");
+  const zipBytes = at(parsed, "zipBytes");
+  const zipLimitBytes = at(parsed, "zipLimitBytes");
+  const ok = at(parsed, "ok");
+  if (
+    !isWhole(files) ||
+    files === 0 ||
+    !isWhole(zipBytes) ||
+    !isWhole(zipLimitBytes) ||
+    zipLimitBytes === 0 ||
+    typeof ok !== "boolean"
+  ) {
+    return undefined;
+  }
+  return { files, zipBytes, zipLimitBytes, ok };
+};
+
 const statusOf = (ok: boolean): string => (ok ? "pass" : "FAIL");
 
 export const formatScorecard = (input: ScorecardInput): ScorecardReport => {
@@ -131,6 +177,11 @@ export const formatScorecard = (input: ScorecardInput): ScorecardReport => {
     input.mutationResult === "success" &&
     input.mutation !== undefined &&
     input.mutation.lowestPct >= MUTATION_MINIMUM;
+  const bundleOk =
+    input.gatesResult === "success" &&
+    input.bundle !== undefined &&
+    input.bundle.ok &&
+    input.bundle.zipBytes <= input.bundle.zipLimitBytes;
   const stateOk =
     input.worstCaseStateBytes !== undefined && input.worstCaseStateBytes < WORST_CASE_STATE_LIMIT;
   const modelOk = input.modelResult === "success";
@@ -152,6 +203,16 @@ export const formatScorecard = (input: ScorecardInput): ScorecardReport => {
         : `${floorPct(input.mutation.lowestPct)}% min (${escapeCell(input.mutation.lowestFile)}, ${String(input.mutation.files)} files)`,
       `>= ${String(MUTATION_MINIMUM)}% per file`,
       mutationOk,
+    ],
+    [
+      "Bundle & zip size",
+      input.bundle === undefined
+        ? "n/a"
+        : `${String(input.bundle.zipBytes)} B zip (${String(input.bundle.files)} artifacts)`,
+      input.bundle === undefined
+        ? "all <= budget"
+        : `<= ${String(input.bundle.zipLimitBytes)} B zip, all <= budget`,
+      bundleOk,
     ],
     [
       "Stored state worst-case",
