@@ -596,7 +596,9 @@ describe("runSession sign-in landing, context, pagination, and lifecycle edges",
       await runSession(h.ports);
       expect(h.settled[0]?.result.outcome).toBe(expectedOutcome);
       expect(h.trace).toContain("DriverProbe");
-      expect(h.progressTicks).toBe(expectedOutcome === "tabClosed" ? 5 : 6);
+      const expectedTicks =
+        expectedOutcome === "tabClosed" ? 5 : expectedOutcome === "blocked" ? 7 : 6;
+      expect(h.progressTicks).toBe(expectedTicks);
     }
 
     const probeMovedAndStopped = makeHarness({

@@ -117,6 +117,7 @@ const persistBlockedAhead = async (
       progress: state.progress,
       outcome: buildResult(state.progress, "blocked", ports.now(), verdict.retryAt),
     });
+    ports.onProgress();
   }
 };
 
@@ -410,12 +411,12 @@ const runClipPool = async (
     if (ports.isAbandoned()) {
       return { counters, wroteBlockedAhead };
     }
-    ports.onProgress();
     counters = reduceClipExchange(counters, settled.exchange, ports.now());
     const persisted = await persistAfterClip(ports, counters, wroteBlockedAhead, lastProgressAt);
     counters = persisted.counters;
     wroteBlockedAhead = persisted.wroteBlockedAhead;
     lastProgressAt = persisted.lastProgressAt;
+    ports.onProgress();
     emit(ports, "DriverReceiveClip");
     launchAvailable();
   }

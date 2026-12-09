@@ -750,6 +750,45 @@ const scenarioAlarmDuringRecordResetsQuiet = async (): Promise<NamedTrace> => {
   return traceOf("alarm_during_record_resets_quiet", sim);
 };
 
+const scenarioAlarmDuringProgressWrite = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(1, 0);
+  sim.kroger.clipDelays = [300, 20, 20];
+  const writeGate = createGate();
+  let gated = false;
+  sim.beforeBoundary = (kind) => {
+    if (kind === "clip" && !gated) {
+      gated = true;
+      sim.faults.storageSetGate = writeGate.promise;
+    }
+    return undefined;
+  };
+  await pressClip(sim);
+  await sim.advance(500);
+  await sim.fireAlarmNow();
+  writeGate.release();
+  await sim.advance(300);
+  return traceOf("alarm_during_progress_write", sim);
+};
+
+const scenarioAlarmDuringBlockedWriteAhead = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(2, 0);
+  const writeGate = createGate();
+  sim.beforeBoundary = (kind) => {
+    if (kind === "list") {
+      sim.kroger.listMode = "blocked";
+      sim.recordEvent("KrogerChanges");
+      sim.faults.storageSetGate = writeGate.promise;
+    }
+    return undefined;
+  };
+  await pressClip(sim);
+  await sim.advance(200);
+  await sim.fireAlarmNow();
+  writeGate.release();
+  await sim.advance(200);
+  return traceOf("alarm_during_blocked_write_ahead", sim);
+};
+
 export const collectCodeTraces = async (): Promise<readonly NamedTrace[]> => [
   await scenarioHappyPath(),
   await scenarioStopMidClip(),
@@ -819,5 +858,7 @@ export const collectCodeTraces = async (): Promise<readonly NamedTrace[]> => [
   await scenarioReconcileArmAlarmFail(),
   await scenarioPendingSettleHelloDoubleFail(),
   await scenarioAlarmDuringRecordResetsQuiet(),
+  await scenarioAlarmDuringProgressWrite(),
+  await scenarioAlarmDuringBlockedWriteAhead(),
   ...(await collectDstTraces()),
 ];

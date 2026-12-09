@@ -16,10 +16,10 @@ import { collectCodeTraces } from "./trace-scenarios.ts";
 describe("Code -> Model TLA+ trace freshness gate", () => {
   it("matches committed model/TraceData.tla byte-for-byte and accounts for every Next action", async () => {
     const traces = await collectCodeTraces();
-    expect(traces).toHaveLength(62);
+    expect(traces).toHaveLength(64);
     const rendered = renderTraceDataModule(traces);
     const committed = readFileSync("model/TraceData.tla", "utf8");
-    expect(readTraceMeta(committed)).toHaveLength(62);
+    expect(readTraceMeta(committed)).toHaveLength(64);
     expect(rendered).toBe(committed);
 
     const nextActions = parseNextActions(readFileSync("model/Clipper.tla", "utf8"));
