@@ -4,6 +4,7 @@ import { evaluateSizeBudgets, parseSizeBudgets } from "./size-budget.ts";
 
 const BUDGET_FILE = ".size-limit.json";
 const DIST_DIR = "dist";
+const SITE_DIST_DIR = "dist-site";
 const ZIP_FILE = "coupon-clipper.zip";
 
 export const collectBundleSizes = (): Map<string, number> => {
@@ -21,6 +22,9 @@ export const collectBundleSizes = (): Map<string, number> => {
   };
   if (existsSync(DIST_DIR)) {
     walk(DIST_DIR, DIST_DIR);
+  }
+  if (existsSync(SITE_DIST_DIR)) {
+    walk(SITE_DIST_DIR, SITE_DIST_DIR);
   }
   if (existsSync(ZIP_FILE)) {
     sizes.set(ZIP_FILE, statSync(ZIP_FILE).size);

@@ -3,11 +3,12 @@
   "entry": [
     "src/background.ts!",
     "src/popup-page.ts!",
+    "site/install.ts!",
     "test/**/*.test.ts",
     "test/browser/**/*.spec.ts",
     "playwright.config.ts"
   ],
-  "project": ["src/**/*.ts!", "test/**/*.ts", "*.ts"],
+  "project": ["src/**/*.ts!", "site/**/*.ts!", "test/**/*.ts", "*.ts"],
   "ignoreBinaries": [
     "actionlint",
     "betterleaks",

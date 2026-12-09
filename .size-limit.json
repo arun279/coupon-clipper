@@ -8,5 +8,11 @@
   { "path": "dist/icons/icon-32.png", "limit": "1500 B" },
   { "path": "dist/icons/icon-48.png", "limit": "2200 B" },
   { "path": "dist/icons/icon-128.png", "limit": "8000 B" },
-  { "path": "coupon-clipper.zip", "limit": "35000 B" }
+  { "path": "coupon-clipper.zip", "limit": "35000 B" },
+  { "path": "dist-site/_headers", "limit": "600 B" },
+  { "path": "dist-site/coupon-clipper.zip", "limit": "35000 B" },
+  { "path": "dist-site/icon-32.png", "limit": "1500 B" },
+  { "path": "dist-site/index.html", "limit": "8000 B" },
+  { "path": "dist-site/install.css", "limit": "6500 B" },
+  { "path": "dist-site/install.js", "limit": "3000 B" }
 ]

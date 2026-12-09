@@ -26,6 +26,7 @@ export default defineConfig({
       reporter: ["text", "json-summary"],
       include: [
         "src/**/*.ts",
+        "site/version.ts",
         "scripts/mutation-score.ts",
         "scripts/comment-counters.ts",
         "scripts/tlc-verdict.ts",

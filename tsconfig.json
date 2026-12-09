@@ -17,5 +17,5 @@
     "skipLibCheck": true,
     "types": ["node", "chrome"]
   },
-  "include": ["src", "test", "scripts", "*.ts"]
+  "include": ["src", "site", "test", "scripts", "*.ts"]
 }

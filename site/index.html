@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Coupon Clipper</title>
+<meta name="description" content="A button for Edge or Chrome on your laptop that adds every Kroger digital coupon you can use to your card. Your phone needs nothing.">
+<link rel="icon" type="image/png" href="icon-32.png">
+<link rel="stylesheet" href="install.css">
+<script type="module" src="install.js"></script>
+</head>
+<body>
+<header class="top"><p class="name">Coupon Clipper</p></header>
+<main class="page">
+<div class="pitch">
+<p class="notice" id="update-ready" hidden><strong>A newer version is ready.</strong> Follow Updating at the end of the steps.</p>
+<p class="notice" id="update-none" hidden><strong>You have the newest version.</strong> A fix for Kroger's change isn't out yet. Check back here in a day or two.</p>
+<h1>Clip every Kroger coupon with one click</h1>
+<p class="lede">Coupon Clipper adds a button to Edge or Chrome on your laptop. Click it and every coupon you can use goes onto your Kroger card in about 15 to 20 seconds.</p>
+<section class="phone" id="phone" aria-labelledby="phone-title" hidden>
+<h2 id="phone-title">Set this up on your laptop</h2>
+<p>Coupon Clipper runs in Edge or Chrome on a laptop. The coupons it clips show up in the Kroger app on this phone and at checkout, with nothing to install here.</p>
+<button type="button" class="btn primary" id="share" hidden>Send this page to your laptop</button>
+<button type="button" class="btn primary" id="copy-link" data-copy="https://coupon-clipper.arunkris.workers.dev" data-select="site" hidden>Copy the link</button>
+<p>Or type this on the laptop:</p>
+<p class="addr" id="site">coupon-clipper.arunkris.workers.dev</p>
+</section>
+<p class="fact laptop-only"><strong>Your phone needs nothing.</strong> Clipped coupons show up in the Kroger app and at checkout.</p>
+<p class="fact"><strong>Only Kroger sees your account.</strong> You sign in on kroger.com, and Coupon Clipper sends nothing anywhere else.</p>
+</div>
+<section class="setup" aria-labelledby="setup-title">
+<svg class="snip" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6.5" r="3"/><circle cx="6" cy="17.5" r="3"/><path d="M8.3 8.6 20 19M8.3 15.4 20 5"/></svg>
+<h2 id="setup-title">Set it up in six steps</h2>
+<fieldset class="browser">
+<legend>Your browser</legend>
+<label><input type="radio" name="browser" id="b-edge" checked> Edge</label>
+<label><input type="radio" name="browser" id="b-chrome"> Chrome</label>
+</fieldset>
+<ol class="steps">
+<li>
+<h3>Download and unzip</h3>
+<p class="act laptop-only"><a class="btn primary" href="coupon-clipper.zip" download>Download Coupon Clipper</a></p>
+<p class="phone-only">Download it on the laptop.</p>
+<p>When it finishes, click the folder icon on the download to open your Downloads folder. Right-click coupon-clipper.zip, choose Extract All, then click Extract.</p>
+</li>
+<li>
+<h3>Move the folder to Documents</h3>
+<p>Drag the new coupon-clipper folder onto Documents in the list on the left. Your browser loads Coupon Clipper from this folder every time it starts, so leave it there.</p>
+</li>
+<li>
+<h3>Turn on Developer mode</h3>
+<p class="go edge"><span class="addr" id="addr-edge">edge://extensions</span> <button type="button" class="btn secondary small" data-copy="edge://extensions" data-select="addr-edge">Copy</button></p>
+<p class="go chrome"><span class="addr" id="addr-chrome">chrome://extensions</span> <button type="button" class="btn secondary small" data-copy="chrome://extensions" data-select="addr-chrome">Copy</button></p>
+<p>Paste it into the address bar at the top and press Enter.</p>
+<p class="edge">Turn on Developer mode on the left side of the page. If you don't see it, click the menu button with three lines at the top left first.</p>
+<p class="chrome">Turn on Developer mode in the top right corner.</p>
+<p>Leave it on. Browsers call it Developer mode because Coupon Clipper isn't from their store.</p>
+</li>
+<li>
+<h3>Click Load unpacked and pick the folder</h3>
+<p>Open Documents, click the coupon-clipper folder once, then click Select Folder.</p>
+</li>
+<li>
+<h3>Pin the button</h3>
+<p class="edge">Click the puzzle piece next to the address bar, then the eye next to Coupon Clipper. It says Show in toolbar.</p>
+<p class="chrome">Click the puzzle piece next to the address bar, then the pin next to Coupon Clipper.</p>
+</li>
+<li>
+<h3>Sign in to Kroger, then click the button</h3>
+<p>Sign in on kroger.com the way you always do. Then click the Coupon Clipper button you pinned and choose Clip all coupons.</p>
+<p class="act"><a class="btn secondary" href="https://www.kroger.com/signin?redirectUrl=%2Fsavings%2Fcl%2Fcoupons%2F" target="_blank" rel="noopener">Sign in on kroger.com</a></p>
+</li>
+</ol>
+<section class="more" aria-labelledby="keep-title">
+<h2 id="keep-title">Keep it working</h2>
+<ul>
+<li class="edge"><strong>Edge asks about developer mode extensions each time it starts.</strong> Close that message with the X. If you turn them off, Coupon Clipper stops working.</li>
+<li class="chrome"><strong>Keep Developer mode on.</strong> Chrome switches Coupon Clipper off whenever Developer mode is off. If Chrome asks to turn off developer mode extensions, say no.</li>
+<li><strong>Leave the coupon-clipper folder in Documents.</strong> Moving or deleting it removes Coupon Clipper.</li>
+<li><strong>If the button disappears,</strong> open the extensions page from step 3, turn Developer mode back on, and switch Coupon Clipper on.</li>
+</ul>
+</section>
+<section class="more" id="update" aria-labelledby="update-title">
+<h2 id="update-title">Updating</h2>
+<p>Newest version: <span id="latest">1.0.0</span>, from December 9, 2026. Coupon Clipper shows your version when it needs an update.</p>
+<p>Download the new zip and extract it as in step 1. Open the new folder, select everything with Ctrl+A, and copy it with Ctrl+C. Open your coupon-clipper folder in Documents, paste with Ctrl+V, and choose Replace the files in the destination.</p>
+<p class="edge">Then open edge://extensions and click Reload under Coupon Clipper.</p>
+<p class="chrome">Then open chrome://extensions and click the round arrow on Coupon Clipper.</p>
+</section>
+</section>
+</main>
+<footer class="foot"><p>Coupon Clipper is a personal tool. It is not made by or affiliated with Kroger.</p></footer>
+<p class="vh" role="status" id="say"></p>
+</body>
+</html>

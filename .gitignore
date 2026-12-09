@@ -5,6 +5,7 @@
 coupon-clipper.zip
 coverage/
 dist/
+dist-site/
 node_modules/
 playwright-report/
 reports/
