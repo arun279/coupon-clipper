@@ -3,10 +3,13 @@ import {
   buildNegativeControls,
   buildTraceConfig,
   DEFAULT_REFUSE_LIMIT,
+  missingTraceActions,
   missingWitnessOutcomes,
   type NamedTrace,
+  parseDeclaredTraceActions,
   parseTlcCounterexample,
   parseWitnesses,
+  readTraceActions,
   readTraceMeta,
   renderTraceDataModule,
   type TlcWitness,
@@ -472,5 +475,27 @@ describe("trace-format", () => {
     for (const bad of invalidInputs) {
       expect(parseWitnesses(bad)).toBeUndefined();
     }
+  });
+
+  it("extracts declared ActionNamed entries, reads trace actions, and reports missing actions", () => {
+    const traceClipper = [
+      "ActionNamed(name) ==",
+      '    \\/ (name = "WakeWorker" /\\ WakeWorker)',
+      '    \\/ (name = "DriverOpen" /\\ DriverOpen)',
+      '    \\/ (name = "DriverOpen" /\\ DriverOpen)',
+      "",
+      'MatchesObs(obs) == name = "IgnoredAfterBlock"',
+    ].join("\n");
+    const declared = parseDeclaredTraceActions(traceClipper);
+    expect(declared).toEqual(["WakeWorker", "DriverOpen"]);
+    expect(parseDeclaredTraceActions('ActionNamed(name) == name = "OnlyOne"')).toEqual(["OnlyOne"]);
+    expect(parseDeclaredTraceActions("no action block here")).toEqual([]);
+
+    const observed = readTraceActions(
+      '[action |-> "WakeWorker", storedActive |-> FALSE]\n[action |-> "Other", storedActive |-> TRUE]',
+    );
+    expect([...observed]).toEqual(["WakeWorker", "Other"]);
+    expect(missingTraceActions(declared, observed)).toEqual(["DriverOpen"]);
+    expect(missingTraceActions(declared, new Set(["WakeWorker", "DriverOpen"]))).toEqual([]);
   });
 });

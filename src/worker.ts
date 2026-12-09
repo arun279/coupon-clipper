@@ -38,7 +38,7 @@ export interface WorkerBrowser extends Browser {
     readonly local: {
       get(key: string): Promise<Record<string, unknown>>;
       set(items: Record<string, unknown>): Promise<void>;
-      setAccessLevel(options: { accessLevel: "TRUSTED_CONTEXTS" }): Promise<void>;
+      setAccessLevel?(options: { accessLevel: "TRUSTED_CONTEXTS" }): Promise<void>;
     };
   };
   readonly alarms: {
@@ -302,7 +302,7 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
     if (emitRemove) {
       emit(`${tracePrefix}Remove`);
     }
-    return outcomes.every(Boolean);
+    return outcomes.every((ok) => ok);
   };
 
   const writeOffDeadRun = (fallbackResult?: Result): Promise<boolean> =>
@@ -310,13 +310,13 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
       if (current.run === null) {
         return null;
       }
-      const dead = current.run.outcome ?? fallbackResult ?? deadRunOutcome(current.run, env.now());
+      const dead = fallbackResult ?? current.run.outcome ?? deadRunOutcome(current.run, env.now());
       const buckets = withSweep(current.sweep, current.resweep, current.run.mark);
       return { schema: 1, run: null, last: dead, ...buckets };
     });
 
   const runReconcile = async (): Promise<void> => {
-    await env.browser.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
+    await env.browser.storage.local.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" });
     const raw = await env.browser.storage.local.get(STORAGE_KEY);
     state = parseState(at(raw, STORAGE_KEY));
     if (state.run !== null || hasAnySweep(state)) {
@@ -357,7 +357,6 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
       return "failed";
     }
     pendingSettle = null;
-    quietTicks = 0;
     onSettled?.();
     await sweepMarks([...state.sweep, ...state.resweep], "Rescue");
     return "settled";
@@ -416,6 +415,7 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
     const failRecord = async (): Promise<false> => {
       if (activeDriver === driver) {
         activeDriver = null;
+        quietTicks = 0;
       }
       settleWaiters(driver, false);
       await clearAlarmIfIdle();
@@ -539,7 +539,6 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
       recordWaiters: [],
     };
     activeDriver = driver;
-    quietTicks = 0;
     const recordPromise = new Promise<WorkerReply>((resolve) => {
       driver.recordWaiters.push((ok) => resolve(ok ? { started: true } : { error: "interrupted" }));
     });

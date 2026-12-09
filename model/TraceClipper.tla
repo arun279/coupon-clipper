@@ -70,6 +70,8 @@ ActionNamed(name) ==
     \/ (name = "SignInLands" /\ \E t \in Tabs : SignInLands(t))
     \/ (name = "SignInLoadFails" /\ \E t \in Tabs : SignInLoadFails(t))
     \/ (name = "ConnectAuthLands" /\ \E t \in Tabs : ConnectAuthLands(t))
+    \/ (name = "FreezeTab" /\ \E t \in Tabs : FreezeTab(t))
+    \/ (name = "ResidualUserSignIn" /\ \E t \in Tabs : ResidualUserSignIn(t))
     \/ (name = "UserClosesTab" /\ \E t \in Tabs : UserClosesTab(t))
     \/ (name = "UserOpensTab" /\ \E t \in Tabs : UserOpensTab(t))
     \/ (name = "KrogerChanges" /\ \E s \in KrogerStates \ {"ok"} : KrogerChanges(s))
@@ -83,7 +85,7 @@ ActionNamed(name) ==
 MatchesObs(obs) ==
     /\ storedRun'.active = obs.storedActive
     /\ storedRun'.stop = obs.storedStop
-    /\ ((driver'.phase = "decide" /\ obs.action # "DriverDecide") \/ storedRun'.outcome = obs.storedOutcome)
+    /\ storedRun'.outcome = obs.storedOutcome
     /\ lastOutcome' = obs.lastOutcome
     /\ (sweepMarks' # {}) = obs.sweepNonEmpty
     /\ (resweepMarks' # {}) = obs.resweepNonEmpty

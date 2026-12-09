@@ -31,8 +31,11 @@ import {
   buildNegativeControls,
   buildTraceConfig,
   DEFAULT_REFUSE_LIMIT,
+  missingTraceActions,
   missingWitnessOutcomes,
+  parseDeclaredTraceActions,
   parseWitnesses,
+  readTraceActions,
   readTraceMeta,
   renderTraceDataModule,
 } from "./trace-format.ts";
@@ -57,14 +60,16 @@ const livenessProperties = livenessNamesOf(clipperSource);
 const definedProperties = definedPropertiesOf(clipperSource);
 
 const runSany = (): boolean => {
+  const scratch = mkdtempSync(join(tmpdir(), "sany-"));
   const { status, stdout, stderr } = spawnSync(
     java,
-    ["-cp", jar, "tla2sany.SANY", ...TLA_MODULES],
+    [`-Djava.io.tmpdir=${scratch}`, "-cp", jar, "tla2sany.SANY", ...TLA_MODULES],
     {
       cwd: "model",
       encoding: "utf8",
     },
   );
+  rmSync(scratch, { recursive: true, force: true });
   const bad = status !== 0 || /Error|Aborting|Warning/i.test(`${stdout}${stderr}`);
   process.stdout.write(`${bad ? "FAIL" : "ok  "} SANY ${TLA_MODULES.join(" ")}\n`);
   if (bad) {
@@ -258,6 +263,7 @@ type TlcRun = {
   expected: string;
   finalLivenessOnly: boolean;
   measureCoverage: boolean;
+  lightweight?: boolean;
   traceDataOverride?: string;
 };
 
@@ -271,7 +277,8 @@ const runTlc = (run: TlcRun): boolean => {
   }
   writeFileSync(join(scratch, `${run.cfgName}.cfg`), run.cfgText);
   const args = [
-    "-Xmx2g",
+    `-Djava.io.tmpdir=${scratch}`,
+    run.lightweight === true ? "-Xmx512m" : "-Xmx2g",
     "-XX:+UseParallelGC",
     "-cp",
     jar,
@@ -279,7 +286,7 @@ const runTlc = (run: TlcRun): boolean => {
     "-deadlock",
     ...(run.finalLivenessOnly ? ["-lncheck", "final"] : []),
     "-workers",
-    "2",
+    run.lightweight === true ? "1" : "2",
     ...(run.measureCoverage ? ["-coverage", "60"] : []),
     "-metadir",
     join(scratch, "states"),
@@ -381,7 +388,8 @@ const matchesGroup = (group: string, config: string): boolean => {
 };
 
 const runTraceDriftGate = (): boolean => {
-  const traceMeta = readTraceMeta(readFileSync("model/TraceData.tla", "utf8"));
+  const traceDataRaw = readFileSync("model/TraceData.tla", "utf8");
+  const traceMeta = readTraceMeta(traceDataRaw);
   if (traceMeta.length === 0) {
     process.stderr.write("FAIL trace drift: model/TraceData.tla has zero traces\n");
     return false;
@@ -396,6 +404,7 @@ const runTraceDriftGate = (): boolean => {
         expected: "TraceNotAccepted",
         finalLivenessOnly: true,
         measureCoverage: false,
+        lightweight: true,
       }),
     )
     .every(Boolean);
@@ -411,6 +420,28 @@ const runTraceDriftGate = (): boolean => {
     process.stderr.write(`FAIL witness drift: missing outcomes ${missing.join(", ")}\n`);
     return false;
   }
+  const declaredTraceActions = parseDeclaredTraceActions(
+    readFileSync("model/TraceClipper.tla", "utf8"),
+  );
+  const observedTraceActions = new Set<string>(readTraceActions(traceDataRaw));
+  for (const witness of witnesses) {
+    for (const step of witness.steps) {
+      observedTraceActions.add(step.action);
+    }
+  }
+  const uncoveredTraceActions = missingTraceActions(declaredTraceActions, observedTraceActions);
+  if (declaredTraceActions.length === 0 || uncoveredTraceActions.length > 0) {
+    process.stderr.write(
+      declaredTraceActions.length === 0
+        ? "FAIL trace action coverage: no ActionNamed entries found in model/TraceClipper.tla\n"
+        : `FAIL trace action coverage: unexercised ActionNamed entries: ${uncoveredTraceActions.join(", ")}\n`,
+    );
+    return false;
+  }
+  process.stdout.write(
+    `ok   trace action coverage: all ${String(declaredTraceActions.length)} ActionNamed entries exercised\n`,
+  );
+
   const freshWitnesses = generateAllWitnesses(java, jar);
   const freshRaw = `${JSON.stringify(freshWitnesses, null, 2)}\n`;
   if (freshRaw !== committedRaw) {
@@ -439,6 +470,7 @@ const runTraceDriftGate = (): boolean => {
         expected: "TraceNotAccepted",
         finalLivenessOnly: true,
         measureCoverage: false,
+        lightweight: true,
         traceDataOverride: witnessModule,
       }),
     )
@@ -471,6 +503,7 @@ const runTraceDriftGate = (): boolean => {
         expected: "pass",
         finalLivenessOnly: true,
         measureCoverage: false,
+        lightweight: true,
         traceDataOverride: corruptModule,
       }),
     )

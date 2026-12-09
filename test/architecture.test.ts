@@ -42,8 +42,21 @@ describe("architecture boundary gate", () => {
     if (process.env.STRYKER_MUTATOR_WORKER === undefined) {
       expect(validateArchitecture(sources)).toEqual([]);
     } else {
-      const pureUse =
-        "export const all = [Array, Boolean, Error, Infinity, JSON, Map, NaN, Number, Object, Promise, RegExp, Set, String, Symbol, TextDecoder, URL, URLSearchParams, decodeURIComponent, encodeURIComponent, undefined, Date.parse('2026-01-01'), Math.max(1, 2)];\n";
+      const pureUse = [
+        "export const all = (x: unknown) => [",
+        "  Infinity, NaN, undefined,",
+        '  Boolean(x), Number(x), String(x), decodeURIComponent("a"), encodeURIComponent("a"),',
+        '  new Error("e"), new Map(), new Promise(() => undefined), new RegExp("a"), new Set(),',
+        '  new TextDecoder(), new URL("https://x"), new URLSearchParams(),',
+        "  x instanceof Error, x instanceof Map, x instanceof RegExp, x instanceof Set, x instanceof URL,",
+        '  Array.isArray(x), Date.parse("2026-01-01"), JSON.parse("{}"), JSON.stringify({}),',
+        "  Math.abs(1), Math.ceil(1), Math.floor(1), Math.max(1, 2), Math.min(1, 2), Math.round(1), Math.trunc(1),",
+        '  Number.NaN, Number.isFinite(1), Number.isInteger(1), Number.isNaN(1), Number.isSafeInteger(1), Number.parseFloat("1"), Number.parseInt("1", 10),',
+        '  Object.entries({}), Object.fromEntries([]), Object.hasOwn({}, "a"), Object.is(1, 1), Object.keys({}), Object.values({}),',
+        "  Promise.all([]), Promise.allSettled([]), Promise.race([]), Promise.reject(1), Promise.resolve(1),",
+        '  URL.parse("https://x"),',
+        "];",
+      ].join("\n");
       const synthetic = new Map(Object.keys(policy.deps).map((path) => [path, pureUse]));
       expect(validateArchitecture(synthetic)).toEqual([]);
     }
@@ -82,7 +95,7 @@ describe("architecture boundary gate", () => {
     expect(findDependencyCycles({ a: ["missing"] })).toEqual([]);
   });
 
-  it("allows pure built-ins, Date.parse, safe Math members, and lexically bound names without false positives", () => {
+  it("allows pure built-ins, allowed members, and lexically bound names without false positives", () => {
     const source = [
       'import type { Foo } from "./a.ts";',
       'import { type Bar, fetch as localFetch } from "./b.ts";',
@@ -110,36 +123,91 @@ describe("architecture boundary gate", () => {
     ].join("\n");
     const facts = extractModuleFacts("src/sample.ts", source);
     expect(facts?.imports).toEqual(["./a.ts", "./b.ts", "./c.ts", "./d.ts", "./e.ts", "./f.ts"]);
-    expect([...(facts?.globals ?? [])]).toEqual(["Error"]);
+    expect(facts?.globals).toEqual([
+      { name: "Date", kind: "member", member: "parse", mutated: false },
+      { name: "Math", kind: "member", member: "max", mutated: false },
+      { name: "Error", kind: "new", member: null, mutated: false },
+    ]);
     expect(facts?.violations).toEqual([]);
     expect(extractModuleFacts("src/bad.ts", "const = ;")).toBeUndefined();
   });
 
-  it("blocks every ambient global escape, TS wrapper, dynamic/type import, and scope-shadowing bypass", () => {
+  it("blocks ambient global escapes, global mutations, TS wrappers, decorators, namespaces, enums, and constructor access", () => {
     const cases: ReadonlyArray<readonly [string, string]> = [
-      ['export const x = globalThis.fetch("https://x");', 'forbidden global "globalThis"'],
-      ["export const x = self.setTimeout(() => undefined, 1);", 'forbidden global "self"'],
-      ["export const x = window.setTimeout(() => undefined, 1);", 'forbidden global "window"'],
-      ["export const x = performance.now();", 'forbidden global "performance"'],
+      ['export const x = globalThis.fetch("https://x");', 'forbidden global "globalThis.fetch"'],
+      [
+        "export const x = self.setTimeout(() => undefined, 1);",
+        'forbidden global "self.setTimeout"',
+      ],
+      [
+        "export const x = window.setTimeout(() => undefined, 1);",
+        'forbidden global "window.setTimeout"',
+      ],
+      ["export const x = performance.now();", 'forbidden global "performance.now"'],
       ["export const x = (Date satisfies DateConstructor).now();", 'forbidden global "Date"'],
       ['export const x = globalThis["chrome"];', 'forbidden global "globalThis"'],
-      ['export const x = Reflect.get(globalThis, "fetch");', 'forbidden global "Reflect"'],
-      ["export const x = navigator.onLine;", 'forbidden global "navigator"'],
+      ['export const x = Reflect.get(globalThis, "fetch");', 'forbidden global "Reflect.get"'],
+      ["export const x = navigator.onLine;", 'forbidden global "navigator.onLine"'],
       ["export const x = queueMicrotask(() => undefined);", 'forbidden global "queueMicrotask"'],
-      ["export const x = AbortSignal.timeout(100);", 'forbidden global "AbortSignal"'],
-      ["export const x = Math.random();", 'forbidden global "Math"'],
+      ["export const x = AbortSignal.timeout(100);", 'forbidden global "AbortSignal.timeout"'],
+      ["export const x = Math.random();", 'forbidden global "Math.random"'],
       ['export const x = Math["random"]();', 'forbidden global "Math"'],
       ["export const x = Math;", 'forbidden global "Math"'],
-      ["export const x = crypto.randomUUID();", 'forbidden global "crypto"'],
+      ["export const x = Math.valueOf().random();", 'forbidden global "Math.valueOf"'],
+      [
+        'export const x = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(() => 1), "c");',
+        'forbidden global "Object.getOwnPropertyDescriptor"',
+      ],
+      [
+        "export const x = Object.getPrototypeOf(() => 1);",
+        'forbidden global "Object.getPrototypeOf"',
+      ],
+      [
+        'export const x = Object.defineProperty({}, "a", {});',
+        'forbidden global "Object.defineProperty"',
+      ],
+      ["export const x = Object.assign({}, {});", 'forbidden global "Object.assign"'],
+      ["export const x = Object;", 'forbidden global "Object"'],
+      ["export const x = Boolean;", 'forbidden global "Boolean"'],
+      ["export const x = Array.prototype;", 'forbidden global "Array.prototype"'],
+      ["export const x = URL.createObjectURL;", 'forbidden global "URL.createObjectURL"'],
+      ["export class E extends Error {}", 'forbidden global "Error"'],
+      ["export const x = Date();", 'forbidden global "Date"'],
+      ["export const x = new Date();", 'forbidden global "Date"'],
+      ["export const x = 1 + Error;", 'forbidden global "Error"'],
+      ["export const x = Error instanceof Map;", 'forbidden global "Error"'],
+      [
+        "export const x = (e: unknown) => e instanceof DOMException;",
+        'forbidden global "DOMException"',
+      ],
+      ["export const x = (e: unknown) => e instanceof WebSocket;", 'forbidden global "WebSocket"'],
+      ["export const x = Math[globalThis];", 'forbidden global "globalThis"'],
+      ["Math.round = () => 0;", 'mutating global "Math.round" is forbidden'],
+      [
+        "(Math.max as unknown as { foo: number }).foo = 1;",
+        'mutating global "Math.max" is forbidden',
+      ],
+      ["(Math.max).foo = 1;", 'mutating global "Math.max" is forbidden'],
+      ["(Math?.max).foo = 1;", 'mutating global "Math.max" is forbidden'],
+      ["Math.max.foo = 1;", 'mutating global "Math.max" is forbidden'],
+      ["delete Math.max;", 'mutating global "Math.max" is forbidden'],
+      ["Math.max++;", 'mutating global "Math.max" is forbidden'],
+      ["Math = {};", 'mutating global "Math" is forbidden'],
+      ["({ a: Math.round } = { a: () => 0 });", 'mutating global "Math.round" is forbidden'],
+      ["[Math.round] = [() => 0];", 'mutating global "Math.round" is forbidden'],
+      ["for (Math.round of [() => 0]) {}", 'mutating global "Math.round" is forbidden'],
+      ["for (globalThis in {}) {}", 'mutating global "globalThis" is forbidden'],
+      ["Error.stackTraceLimit = 0;", 'mutating global "Error.stackTraceLimit" is forbidden'],
+      ["export const x = crypto.randomUUID();", 'forbidden global "crypto.randomUUID"'],
       ['export const x = new WebSocket("wss://x");', 'forbidden global "WebSocket"'],
-      ['export const x = caches.open("x");', 'forbidden global "caches"'],
+      ['export const x = caches.open("x");', 'forbidden global "caches.open"'],
       ["export const { fetch: grab } = globalThis;", 'forbidden global "globalThis"'],
       ["export const x = (setTimeout satisfies unknown);", 'forbidden global "setTimeout"'],
       ["export const x = (fetch as unknown);", 'forbidden global "fetch"'],
       ["export const x = (chrome!);", 'forbidden global "chrome"'],
       ["export const x = fetch<string>;", 'forbidden global "fetch"'],
       ['export const x = Date["parse"]("2026-01-01");', 'forbidden global "Date"'],
-      ["export const x = Date.now();", 'forbidden global "Date"'],
+      ["export const x = Date.now();", 'forbidden global "Date.now"'],
       ["export const x = { fetch };", 'forbidden global "fetch"'],
       ["export { fetch as grabbed };", 'forbidden global "fetch"'],
       ["export const f = (a = fetch('u')) => a;", 'forbidden global "fetch"'],
@@ -161,13 +229,26 @@ describe("architecture boundary gate", () => {
       ],
       [
         "declare const globalThis: { x: number }; export const y = globalThis.x;",
-        'forbidden global "globalThis"',
+        'forbidden global "globalThis.x"',
       ],
+      ["declare class Date {} export const y = Date.now();", 'forbidden global "Date.now"'],
+      ["declare function fetch(): void; export const y = fetch();", 'forbidden global "fetch"'],
       [
-        "namespace N { export const x = globalThis; } export { N };",
-        'forbidden global "globalThis"',
+        "namespace Date {} export const x = Date.now();",
+        "namespace/module declaration is forbidden",
       ],
-      ["enum E { A = Date.now() } export { E };", 'forbidden global "Date"'],
+      ["namespace Date {} export const x = Date.now();", 'forbidden global "Date.now"'],
+      ["enum E { A = 1 } export { E };", "enum declaration is forbidden"],
+      ["const d = (t: unknown) => t; @d export class C {}", "decorator is forbidden"],
+      [
+        "const d = (t: unknown) => t; export class C { @d m() { return 1; } }",
+        "decorator is forbidden",
+      ],
+      ["const d = (t: unknown) => t; export class C { @d x = 1; }", "decorator is forbidden"],
+      [
+        "const d = (t: unknown) => t; export class C { m(@d x: number) { return x; } }",
+        "decorator is forbidden",
+      ],
       ["export const x = import(`../scripts/architecture.ts`);", "dynamic import() is forbidden"],
       ["const s = './b.ts'; export const x = import(s);", "dynamic import() is forbidden"],
       ['export const x = import("./b.ts");', "dynamic import() is forbidden"],
@@ -180,10 +261,24 @@ describe("architecture boundary gate", () => {
         'export const f = (a: import("./worker.ts").WorkerEnv) => a;',
         "type-level import() is forbidden",
       ],
+      [
+        "class Base<T> { x?: T; } export class Derived extends Base<import('./worker.ts').WorkerEnv> {}",
+        "type-level import() is forbidden",
+      ],
       ['import w = require("./worker.ts"); export { w };', "import = require() is forbidden"],
       ["export const x = import.meta.url;", "meta-property is forbidden"],
       ["export const x = (() => 1).constructor;", "constructor property access is forbidden"],
       ['export const x = (() => 1)["constructor"];', "constructor property access is forbidden"],
+      ["export const x = (() => 1)[`constructor`];", "constructor property access is forbidden"],
+      [
+        "const { constructor: made }: { constructor: unknown } = () => 0; export { made };",
+        "constructor property access is forbidden",
+      ],
+      [
+        'const { "constructor": made }: { constructor: unknown } = () => 0; export { made };',
+        "constructor property access is forbidden",
+      ],
+      ['export const x = "constructor";', "constructor property access is forbidden"],
       ["export const x = { [fetch]: 1 };", 'forbidden global "fetch"'],
       ["for (let i = 0; i < 1; i += 1) { void globalThis; }", 'forbidden global "globalThis"'],
       ["for (let i = 0; globalThis; i += 1) {}", 'forbidden global "globalThis"'],
@@ -257,8 +352,8 @@ describe("architecture boundary gate", () => {
       ["export const x = (<unknown>Date);", 'forbidden global "Date"'],
       ["try { void 0; } catch (e) { void e; void globalThis; }", 'forbidden global "globalThis"'],
       ["export const x = parse(Date);", 'forbidden global "Date"'],
-      ["export const x = Date.max;", 'forbidden global "Date"'],
-      ["export const x = obj.max;", 'forbidden global "obj"'],
+      ["export const x = Date.max;", 'forbidden global "Date.max"'],
+      ["export const x = obj.max;", 'forbidden global "obj.max"'],
       ["export const x = parse(Math);", 'forbidden global "Math"'],
     ];
 
@@ -297,11 +392,14 @@ describe("architecture boundary gate", () => {
             "export function fn() { return fn; }",
             "export class K { constructor(public p = 1) { void p; } m() { return K; } static { const s = 1; void s; } }",
             "export default class D { m() { return D; } }",
-            "enum E { A = 1 }",
-            "namespace N { export const x = 1; }",
             "const sw = (n: number) => { switch (n) { case 1: const sc = 1; return sc; default: return 0; } };",
             "const rest = (...args: number[]) => args.length;",
-            "export const use = [v, fn, K, D, E, N, sw, rest];",
+            "let localA = 0;",
+            "const map: Record<number, number> = {};",
+            "map[Math.max(1, 2)] = 1;",
+            "({ [Math.max(1, 2)]: localA = Math.min(1, 2) } = { 2: 3 });",
+            "const opt = Math?.max(1, 2);",
+            "export const use = [v, fn, K, D, sw, rest, localA, opt, map];",
           ].join("\n"),
         ],
       ]),
@@ -330,7 +428,7 @@ describe("architecture boundary gate", () => {
     ]);
     const problems = validateArchitecture(badSources, policy);
     expect(problems).toContain('src/a.ts: forbidden import "node:fs"');
-    expect(problems).toContain('src/a.ts: forbidden global "chrome"');
+    expect(problems).toContain('src/a.ts: forbidden global "chrome.tabs"');
     expect(problems).toContain('src/b.ts: forbidden global "fetch"');
     expect(problems).toContain('src/b.ts: forbidden global "setTimeout"');
     expect(problems).toContain(
@@ -348,12 +446,35 @@ describe("architecture boundary gate", () => {
         new Map([
           [
             "src/a.ts",
-            'export const x = [chrome, fetch("u"), AbortSignal.timeout(1), location.href, DOMException, setTimeout, clearTimeout, Date.now()];',
+            'export const x = (e: unknown, cb: () => void) => [chrome.storage, fetch("u"), AbortSignal.timeout(1), location.href, location.origin, e instanceof DOMException, setTimeout(cb, 1), clearTimeout(1), Date.now(), new Date()];',
           ],
         ]),
         allowedPolicy,
       ),
     ).toEqual([]);
+    expect(
+      validateArchitecture(
+        new Map([
+          [
+            "src/a.ts",
+            'location.href = "x"; export const y = (e: unknown) => [chrome, chrome["storage"], DOMException, AbortSignal.abort(), Date(), Date.UTC(2026), location.pathname, foo.href, foo.timeout, foo.now, new WebSocket("x"), e instanceof WebSocket];',
+          ],
+        ]),
+        allowedPolicy,
+      ),
+    ).toEqual([
+      'src/a.ts: forbidden global "AbortSignal.abort"',
+      'src/a.ts: forbidden global "DOMException"',
+      'src/a.ts: forbidden global "Date"',
+      'src/a.ts: forbidden global "Date.UTC"',
+      'src/a.ts: forbidden global "WebSocket"',
+      'src/a.ts: forbidden global "chrome"',
+      'src/a.ts: forbidden global "foo.href"',
+      'src/a.ts: forbidden global "foo.now"',
+      'src/a.ts: forbidden global "foo.timeout"',
+      'src/a.ts: forbidden global "location.pathname"',
+      'src/a.ts: mutating global "location.href" is forbidden',
+    ]);
 
     const validDownward = validateArchitecture(
       new Map([

@@ -362,7 +362,9 @@ DecideOutcome(outcome, nextDriver) ==
                                     !.outcome = outcome,
                                     !.tab = nextDriver.tab,
                                     !.signInCount = nextDriver.signInCount]
-    /\ storedRun' = IF storedRun.active THEN [storedRun EXCEPT !.outcome = outcome] ELSE storedRun
+    /\ storedRun' = IF outcome = "blocked" /\ storedRun.active
+                    THEN [storedRun EXCEPT !.outcome = "blocked"]
+                    ELSE storedRun
 
 GoPhase(phase, nextDriver) ==
     /\ driver' = [nextDriver EXCEPT !.phase = phase]
@@ -615,8 +617,13 @@ DriverDecide ==
     /\ IF driver.tab # 0 /\ driver.outcome # "tabClosed"
        THEN driver' = [driver EXCEPT !.phase = "close"]
        ELSE driver' = [IdleDriver EXCEPT !.phase = "settle", !.outcome = driver.outcome, !.closeFailed = FALSE]
+    /\ \/ /\ storedRun' = IF storedRun.active THEN [storedRun EXCEPT !.outcome = driver.outcome] ELSE storedRun
+          /\ UNCHANGED faults
+       \/ /\ "StorageFail" \notin DisabledScenarios /\ storedRun.active /\ driver.outcome # "blocked" /\ SpendFault
+          /\ UNCHANGED storedRun
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
-                   tabIdsReset, retryLocked, tabVars, storageVars, eventVars, metaVars>>
+                   tabIdsReset, retryLocked, tabVars, lastOutcome, sweepMarks, resweepMarks, alarmArmed,
+                   eventVars, kills, stopPressed, audit>>
 
 DriverClose ==
     /\ DriverIn("close")

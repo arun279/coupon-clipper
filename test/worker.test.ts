@@ -856,7 +856,7 @@ describe("worker watchdog, catch-up spacing, pendingSettle, and fault handling",
     expect(simNeg.readStored()).toMatchObject({ run: null, last: { outcome: "interrupted" } });
   });
 
-  it("retries setAccessLevel TRUSTED_CONTEXTS on reconcile when an earlier attempt failed", async () => {
+  it("retries setAccessLevel TRUSTED_CONTEXTS on reconcile when an earlier attempt failed and skips it when absent", async () => {
     const sim = new FakeChrome(2);
     sim.faults.failAccessLevel = 1;
     await sim.worker.startup();
@@ -864,5 +864,60 @@ describe("worker watchdog, catch-up spacing, pendingSettle, and fault handling",
     const hello = await sim.sendMessage({ type: "hello" }, POPUP_URL);
     expect(hello).toMatchObject({ state: { run: null, last: null } });
     expect(sim.accessLevel).toBe("TRUSTED_CONTEXTS");
+
+    const legacy = new FakeChrome(2);
+    legacy.faults.omitSetAccessLevel = true;
+    legacy.worker = legacy.killWorker();
+    await legacy.worker.startup();
+    expect(legacy.accessLevel).toBeNull();
+    expect(await legacy.sendMessage({ type: "hello" }, POPUP_URL)).toMatchObject({
+      state: { run: null, last: null },
+    });
+  });
+
+  it("prefers the newer final Result in pendingSettle over an earlier mid-drain write-ahead outcome", async () => {
+    const sim = new FakeChrome(2);
+    sim.kroger.coupons = [
+      { id: "c1", addedToCard: false, canBeAddedToCard: true, specialSavings: [] },
+      { id: "c2", addedToCard: false, canBeAddedToCard: true, specialSavings: [] },
+    ];
+    sim.kroger.clipModes = ["blocked", "ok"];
+    sim.kroger.clipDelays = [20, 80];
+    sim.kroger.retryAfter = "120";
+    const removeGate = createGate();
+    sim.faults.tabRemoveGate = removeGate.promise;
+    await startRun(sim);
+    await sim.advance(300);
+    expect(sim.readStored().run?.outcome?.done).toBe(0);
+    expect(sim.readStored().run?.outcome?.clipped).toBe(0);
+    sim.faults.failStorageSets = 1;
+    removeGate.release();
+    await sim.flushMicrotasks();
+    expect(sim.readStored().run).not.toBeNull();
+    const recovered = await sim.sendMessage({ type: "hello" }, POPUP_URL);
+    expect(recovered).toMatchObject({
+      state: { run: null, last: { outcome: "blocked", done: 1, clipped: 1 } },
+    });
+    sim.assertInvariants();
+  });
+
+  it("resets quietTicks when recordRun fails after an alarm tick so the next run gets full watchdog budget", async () => {
+    const sim = new FakeChrome(2);
+    sim.faults.autoRedirectDelayMs = null;
+    const recordGate = createGate();
+    sim.faults.storageSetGate = recordGate.promise;
+    sim.faults.failStorageSets = 1;
+    const first = sim.worker.onMessage({ type: "clip", windowId: WIN }, POPUP_URL);
+    await sim.flushMicrotasks();
+    await stepAlarm(sim, 30_000);
+    recordGate.release();
+    expect(await settledWithin(first)).toEqual({ error: "interrupted" });
+
+    await startRun(sim);
+    await stepAlarm(sim, 30_000);
+    await stepAlarm(sim, 30_000);
+    expect(sim.readStored().run).not.toBeNull();
+    await stepAlarm(sim, 30_000);
+    expect(sim.readStored()).toMatchObject({ run: null, last: { outcome: "interrupted" } });
   });
 });

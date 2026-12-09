@@ -515,6 +515,56 @@ describe("runSession sign-in landing, context, pagination, and lifecycle edges",
     });
     await runSession(refusedUrl.ports);
     expect(refusedUrl.settled[0]?.result.outcome).toBe("blocked");
+    expect(refusedUrl.patches.filter((p) => p.outcome?.outcome === "blocked")).toHaveLength(1);
+
+    const refusedUrlRetryWrite = makeHarness({
+      getTab: async () => ({ url: "https://www.kroger.com/other", status: "complete" }),
+      writeRunState: async (patch) => {
+        refusedUrlRetryWrite.patches.push(patch);
+        return refusedUrlRetryWrite.patches.length > 1;
+      },
+    });
+    await runSession(refusedUrlRetryWrite.ports);
+    expect(refusedUrlRetryWrite.settled[0]?.result.outcome).toBe("blocked");
+    expect(
+      refusedUrlRetryWrite.patches.filter((p) => p.outcome?.outcome === "blocked"),
+    ).toHaveLength(2);
+
+    const blockedOnContext = makeHarness(
+      {},
+      { pref: () => ({ kind: "reply", reply: json(429, {}, "60") }) },
+    );
+    await runSession(blockedOnContext.ports);
+    expect(blockedOnContext.settled[0]?.result.outcome).toBe("blocked");
+    expect(blockedOnContext.patches.filter((p) => p.outcome?.outcome === "blocked")).toHaveLength(
+      1,
+    );
+    expect(blockedOnContext.trace).toContain("DriverContext");
+
+    const blockedOnList = makeHarness(
+      {},
+      { list: () => ({ kind: "reply", reply: json(403, {}, "60") }) },
+    );
+    await runSession(blockedOnList.ports);
+    expect(blockedOnList.settled[0]?.result.outcome).toBe("blocked");
+    expect(blockedOnList.patches.filter((p) => p.outcome?.outcome === "blocked")).toHaveLength(1);
+    expect(blockedOnList.trace).toContain("DriverList");
+
+    const blockedOnTotals = makeHarness(
+      {},
+      {
+        list: () => okList([coupon("c1")]),
+        totals: () => ({ kind: "reply", reply: json(429, {}, "60") }),
+      },
+    );
+    await runSession(blockedOnTotals.ports);
+    expect(blockedOnTotals.settled[0]?.result.outcome).toBe("blocked");
+    const totalsBlockedPatches = blockedOnTotals.patches.filter(
+      (p) => p.outcome?.outcome === "blocked",
+    );
+    expect(totalsBlockedPatches).toHaveLength(1);
+    expect(totalsBlockedPatches[0]?.outcome?.retryAt).toBe(blockedOnTotals.now + 60_000);
+    expect(blockedOnTotals.trace).toContain("DriverTotals");
 
     const needsSignIn = makeHarness({ getTab: async () => ({ status: "complete" }) });
     await runSession(needsSignIn.ports);
@@ -615,6 +665,10 @@ describe("runSession sign-in landing, context, pagination, and lifecycle edges",
       const h = makeHarness({}, routes);
       await runSession(h.ports);
       expect(h.settled[0]?.result.outcome).toBe(expected);
+      expect(h.trace).toContain("DriverContext");
+      if (routes.list !== undefined) {
+        expect(h.trace).toContain("DriverList");
+      }
       if (expected === "noContext") {
         expect(h.requests).toHaveLength(2);
       }
@@ -797,7 +851,10 @@ describe("runSession sign-in landing, context, pagination, and lifecycle edges",
           },
           {},
         ],
-        (h) => expect(h.trace).not.toContain("DriverContext"),
+        (h) => {
+          expect(h.trace).not.toContain("DriverProbe");
+          expect(h.trace).not.toContain("DriverContext");
+        },
       ],
       [
         (h) => [
@@ -809,7 +866,10 @@ describe("runSession sign-in landing, context, pagination, and lifecycle edges",
             },
           },
         ],
-        (h) => expect(h.requests).toHaveLength(1),
+        (h) => {
+          expect(h.requests).toHaveLength(1);
+          expect(h.trace).not.toContain("DriverContext");
+        },
       ],
       [
         (h) => [
@@ -821,7 +881,10 @@ describe("runSession sign-in landing, context, pagination, and lifecycle edges",
             },
           },
         ],
-        (h) => expect(h.requests).toHaveLength(2),
+        (h) => {
+          expect(h.requests).toHaveLength(2);
+          expect(h.trace).not.toContain("DriverList");
+        },
       ],
       [
         (h) => [
@@ -845,7 +908,10 @@ describe("runSession sign-in landing, context, pagination, and lifecycle edges",
             },
           },
         ],
-        (h) => expect(h.trace).not.toContain("DriverDecide"),
+        (h) => {
+          expect(h.trace).not.toContain("DriverTotals");
+          expect(h.trace).not.toContain("DriverDecide");
+        },
       ],
       [
         (h) => [

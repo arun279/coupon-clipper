@@ -128,7 +128,8 @@ const generateOneWitness = (java: string, jar: string, recipe: WitnessRecipe): T
     const { stdout, stderr } = spawnSync(
       java,
       [
-        "-Xmx1g",
+        `-Djava.io.tmpdir=${scratch}`,
+        "-Xmx512m",
         "-XX:+UseParallelGC",
         "-cp",
         jar,

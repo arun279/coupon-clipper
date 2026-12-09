@@ -25,6 +25,7 @@ const FAULT_ACTIONS = new Set([
   "GoOffline",
   "DriverCrash",
   "SignInLoadFails",
+  "FreezeTab",
 ]);
 
 export type BoundaryKind =
@@ -45,7 +46,7 @@ export interface SimTab {
   frozen: boolean;
   discarded: boolean;
   autoDiscardable: boolean;
-  readonly owner: "extension" | "user";
+  owner: "extension" | "user";
   simLoc?: string | undefined;
 }
 
@@ -95,6 +96,7 @@ export interface SimFaults {
   failStorageSets: number;
   failStorageGets: number;
   failAccessLevel: number;
+  omitSetAccessLevel: boolean;
   failAlarmCreates: number;
   failAlarmClears: number;
   failTabCreates: number;
@@ -181,6 +183,7 @@ export class FakeChrome {
     failStorageSets: 0,
     failStorageGets: 0,
     failAccessLevel: 0,
+    omitSetAccessLevel: false,
     failAlarmCreates: 0,
     failAlarmClears: 0,
     failTabCreates: 0,
@@ -367,7 +370,21 @@ export class FakeChrome {
     }
   }
 
-  killWorker(): WorkerController {
+  userTakesOverTab(id: TabId, url: string) {
+    const tab = this.tabs.get(id);
+    if (tab === undefined) {
+      throw new Error(`No tab with id: ${String(id)}`);
+    }
+    tab.owner = "user";
+    tab.active = true;
+    tab.url = url;
+    tab.status = "complete";
+    tab.simLoc = "coupons";
+    this.session = "in";
+    this.recordEvent("ResidualUserSignIn");
+  }
+
+  private resetWorkerRuntime(action: "KillWorker" | "IdleStop"): WorkerController {
     this.workerUpdatedListeners.clear();
     this.workerRemovedListeners.clear();
     for (const timer of this.timers) {
@@ -380,9 +397,17 @@ export class FakeChrome {
     if (this.sawRefusalInCurrentRun && this.readStored().run?.outcome?.outcome !== "blocked") {
       this.sawRefusalInCurrentRun = false;
     }
-    this.recordEvent("KillWorker");
+    this.recordEvent(action);
     this.worker = this.spawnWorker();
     return this.worker;
+  }
+
+  killWorker(): WorkerController {
+    return this.resetWorkerRuntime("KillWorker");
+  }
+
+  idleStopWorker(): WorkerController {
+    return this.resetWorkerRuntime("IdleStop");
   }
 
   async flushMicrotasks(rounds = 3): Promise<void> {
@@ -609,6 +634,7 @@ export class FakeChrome {
       return json(404, { error: "moved" });
     }
     if (this.kroger.clipMode === "blocked" && this.faults.signInOutcome === "otherKroger") {
+      this.sawRefusalInCurrentRun = true;
       return json(429, {}, this.kroger.retryAfter);
     }
     return json(200, preferences);
@@ -820,13 +846,17 @@ export class FakeChrome {
             }
             this.recordInvariantCheck();
           },
-          setAccessLevel: async ({ accessLevel }) => {
-            if (this.faults.failAccessLevel > 0) {
-              this.faults.failAccessLevel -= 1;
-              throw new Error("storage.setAccessLevel failed");
-            }
-            this.accessLevel = accessLevel;
-          },
+          ...(this.faults.omitSetAccessLevel
+            ? {}
+            : {
+                setAccessLevel: async ({ accessLevel }: { accessLevel: "TRUSTED_CONTEXTS" }) => {
+                  if (this.faults.failAccessLevel > 0) {
+                    this.faults.failAccessLevel -= 1;
+                    throw new Error("storage.setAccessLevel failed");
+                  }
+                  this.accessLevel = accessLevel;
+                },
+              }),
         },
       },
       alarms: {

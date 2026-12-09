@@ -42,35 +42,30 @@ export const defaultPolicy = (): BoundaryPolicy => ({
   clockAllowed: new Set(["src/transport.ts"]),
 });
 
-const pureGlobals = (): ReadonlySet<string> =>
-  new Set([
-    "Array",
-    "Boolean",
-    "Error",
-    "Infinity",
-    "JSON",
-    "Map",
-    "NaN",
-    "Number",
-    "Object",
-    "Promise",
-    "RegExp",
-    "Set",
-    "String",
-    "Symbol",
-    "TextDecoder",
-    "URL",
-    "URLSearchParams",
-    "decodeURIComponent",
-    "encodeURIComponent",
-    "undefined",
+const bareValueGlobals = (): ReadonlySet<string> => new Set(["Infinity", "NaN", "undefined"]);
+
+const pureCallables = (): ReadonlySet<string> =>
+  new Set(["Boolean", "Number", "String", "decodeURIComponent", "encodeURIComponent"]);
+
+const pureConstructables = (): ReadonlySet<string> =>
+  new Set(["Error", "Map", "Promise", "RegExp", "Set", "TextDecoder", "URL", "URLSearchParams"]);
+
+const pureInstanceof = (): ReadonlySet<string> => new Set(["Error", "Map", "RegExp", "Set", "URL"]);
+
+const pureMembers = (): ReadonlyMap<string, ReadonlySet<string>> =>
+  new Map([
+    ["Array", new Set(["isArray"])],
+    ["Date", new Set(["parse"])],
+    ["JSON", new Set(["parse", "stringify"])],
+    ["Math", new Set(["abs", "ceil", "floor", "max", "min", "round", "trunc"])],
+    [
+      "Number",
+      new Set(["NaN", "isFinite", "isInteger", "isNaN", "isSafeInteger", "parseFloat", "parseInt"]),
+    ],
+    ["Object", new Set(["entries", "fromEntries", "hasOwn", "is", "keys", "values"])],
+    ["Promise", new Set(["all", "allSettled", "race", "reject", "resolve"])],
+    ["URL", new Set(["parse"])],
   ]);
-
-const fetchGlobals = (): readonly string[] => ["fetch", "AbortSignal", "location", "DOMException"];
-
-const clockGlobals = (): readonly string[] => ["setTimeout", "clearTimeout", "Date"];
-
-const chromeGlobals = (): readonly string[] => ["chrome"];
 
 const tsExpressionWrappers = (): ReadonlySet<string> =>
   new Set([
@@ -82,7 +77,7 @@ const tsExpressionWrappers = (): ReadonlySet<string> =>
   ]);
 
 const namedDeclTypes = (): ReadonlySet<string> =>
-  new Set(["FunctionDeclaration", "ClassDeclaration", "TSEnumDeclaration", "TSModuleDeclaration"]);
+  new Set(["FunctionDeclaration", "ClassDeclaration"]);
 
 export const collectSourceFiles = (
   rootDir: string,
@@ -107,40 +102,40 @@ export const collectSourceFiles = (
   return result;
 };
 
+export interface GlobalUse {
+  readonly name: string;
+  readonly kind: "bare" | "call" | "new" | "instanceof" | "member";
+  readonly member: string | null;
+  readonly mutated: boolean;
+}
+
 export interface ModuleFacts {
   readonly imports: readonly string[];
-  readonly globals: ReadonlySet<string>;
+  readonly globals: readonly GlobalUse[];
   readonly violations: readonly string[];
 }
 
 type AstNode = Record<string, unknown>;
 
+type Usage =
+  | { readonly kind: "call" }
+  | { readonly kind: "new" }
+  | { readonly kind: "instanceof" }
+  | { readonly kind: "member"; readonly member: string | null; readonly mutated: boolean };
+
 interface WalkContext {
   readonly imports: string[];
-  readonly globals: Set<string>;
+  readonly globals: GlobalUse[];
   readonly violations: string[];
   readonly scopes: ReadonlySet<string>[];
   readonly wrappers: ReadonlySet<string>;
+  writing: boolean;
 }
 
 const nodesOf = (value: unknown): AstNode[] => (Array.isArray(value) ? value.filter(isObject) : []);
 
 const isBound = (name: string, scopes: readonly ReadonlySet<string>[]): boolean =>
   scopes.some((scope) => scope.has(name));
-
-const isAllowedMemberGlobal = (name: string, memberParent: AstNode | undefined): boolean => {
-  if (
-    memberParent === undefined ||
-    memberParent.computed !== false ||
-    !isObject(memberParent.property)
-  ) {
-    return false;
-  }
-  if (name === "Date") {
-    return memberParent.property.name === "parse";
-  }
-  return name === "Math" && memberParent.property.name !== "random";
-};
 
 const readSpecifier = (node: AstNode): string | undefined =>
   isObject(node.source) && typeof node.source.value === "string" ? node.source.value : undefined;
@@ -227,13 +222,26 @@ const scanTypeImports = (node: unknown, ctx: WalkContext) => {
   }
 };
 
+const walkExcept = (node: AstNode, ctx: WalkContext, skip: readonly string[]) => {
+  for (const [key, value] of Object.entries(node)) {
+    if (!skip.includes(key)) {
+      walkNode(value, ctx);
+    }
+  }
+};
+
 const walkObjectPattern = (properties: readonly AstNode[], ctx: WalkContext) => {
   for (const prop of properties) {
     if (prop.type === "RestElement") {
       walkPattern(prop.argument, ctx);
     } else {
       if (prop.computed === true) {
-        walkNode(prop.key, ctx);
+        withWriting(ctx, false, () => walkNode(prop.key, ctx));
+      } else if (
+        isObject(prop.key) &&
+        (prop.key.name === "constructor" || prop.key.value === "constructor")
+      ) {
+        ctx.violations.push("constructor property access is forbidden");
       }
       walkPattern(prop.value, ctx);
     }
@@ -244,12 +252,13 @@ const walkPattern = (node: unknown, ctx: WalkContext) => {
   if (!isObject(node)) {
     return;
   }
+  walkNode(node.decorators, ctx);
   scanTypeImports(node.typeAnnotation, ctx);
   if (node.type === "RestElement") {
     walkPattern(node.argument, ctx);
   } else if (node.type === "AssignmentPattern") {
     walkPattern(node.left, ctx);
-    walkNode(node.right, ctx);
+    withWriting(ctx, false, () => walkNode(node.right, ctx));
   } else if (node.type === "TSParameterProperty") {
     walkPattern(node.parameter, ctx);
   } else if (node.type === "ArrayPattern") {
@@ -258,6 +267,8 @@ const walkPattern = (node: unknown, ctx: WalkContext) => {
     }
   } else if (node.type === "ObjectPattern") {
     walkObjectPattern(nodesOf(node.properties), ctx);
+  } else if (ctx.writing) {
+    walkNode(node, ctx);
   }
 };
 
@@ -265,6 +276,13 @@ const withScope = (bindings: ReadonlySet<string>, ctx: WalkContext, fn: () => vo
   ctx.scopes.push(bindings);
   fn();
   ctx.scopes.pop();
+};
+
+const withWriting = (ctx: WalkContext, writing: boolean, fn: () => void) => {
+  const prev = ctx.writing;
+  ctx.writing = writing;
+  fn();
+  ctx.writing = prev;
 };
 
 const walkFunction = (node: AstNode, ctx: WalkContext) => {
@@ -276,13 +294,11 @@ const walkFunction = (node: AstNode, ctx: WalkContext) => {
   for (const param of params) {
     collectPatternNames(param, scope);
   }
-  scanTypeImports(node.typeParameters, ctx);
-  scanTypeImports(node.returnType, ctx);
   withScope(scope, ctx, () => {
     for (const param of params) {
       walkPattern(param, ctx);
     }
-    walkNode(node.body, ctx);
+    walkExcept(node, ctx, ["id", "params"]);
   });
 };
 
@@ -290,15 +306,12 @@ const walkScopedLoop = (node: AstNode, ctx: WalkContext) => {
   const scope = new Set<string>();
   collectDeclBindings(node.type === "ForStatement" ? node.init : node.left, scope);
   withScope(scope, ctx, () => {
-    if (node.type === "ForStatement") {
-      walkNode(node.init, ctx);
-      walkNode(node.test, ctx);
-      walkNode(node.update, ctx);
+    if (isObject(node.left) && node.left.type !== "VariableDeclaration") {
+      withWriting(ctx, true, () => walkPattern(node.left, ctx));
+      walkExcept(node, ctx, ["left"]);
     } else {
-      walkNode(node.left, ctx);
-      walkNode(node.right, ctx);
+      walkExcept(node, ctx, []);
     }
-    walkNode(node.body, ctx);
   });
 };
 
@@ -316,71 +329,113 @@ const walkSwitch = (node: AstNode, ctx: WalkContext) => {
   });
 };
 
-const walkMember = (node: AstNode, ctx: WalkContext) => {
-  walkNode(node.object, ctx, node);
-  if (node.computed === true) {
-    walkNode(node.property, ctx);
-    if (isObject(node.property) && node.property.value === "constructor") {
-      ctx.violations.push("constructor property access is forbidden");
-    }
-  } else if (isObject(node.property) && node.property.name === "constructor") {
+const isMutatingMember = (usage: Usage | undefined): boolean =>
+  usage?.kind === "member" && usage.mutated;
+
+const walkMember = (node: AstNode, usage: Usage | undefined, ctx: WalkContext) => {
+  const mutated = ctx.writing || isMutatingMember(usage);
+  const member =
+    node.computed === false && isObject(node.property) && typeof node.property.name === "string"
+      ? node.property.name
+      : null;
+  if (member === "constructor") {
     ctx.violations.push("constructor property access is forbidden");
   }
+  withWriting(ctx, false, () => {
+    walkNode(node.object, ctx, { kind: "member", member, mutated });
+    if (node.computed === true) {
+      walkNode(node.property, ctx);
+    }
+  });
 };
 
 const walkKeyedMember = (node: AstNode, ctx: WalkContext) => {
-  if (node.computed === true) {
-    walkNode(node.key, ctx);
-  }
-  walkNode(node.value, ctx);
-  scanTypeImports(node.typeAnnotation, ctx);
+  walkExcept(node, ctx, node.computed === true ? [] : ["key"]);
 };
 
-const walkTsNode = (node: AstNode, type: string, ctx: WalkContext) => {
+const walkTsNode = (node: AstNode, type: string, usage: Usage | undefined, ctx: WalkContext) => {
   if (type === "TSImportEqualsDeclaration") {
     ctx.violations.push("import = require() is forbidden");
+  } else if (type === "TSModuleDeclaration") {
+    ctx.violations.push("namespace/module declaration is forbidden");
+  } else if (type === "TSEnumDeclaration") {
+    ctx.violations.push("enum declaration is forbidden");
   } else if (ctx.wrappers.has(type)) {
-    walkNode(node.expression, ctx);
-    scanTypeImports(node.typeAnnotation, ctx);
-    scanTypeImports(node.typeArguments, ctx);
-  } else if ((type === "TSEnumDeclaration" || type === "TSModuleDeclaration") && !node.declare) {
-    walkNode(node.body, ctx);
-  } else if (type === "TSModuleBlock") {
-    const body = nodesOf(node.body);
-    withScope(collectBlockBindings(body), ctx, () => walkNode(body, ctx));
-  } else if (type === "TSEnumBody") {
-    walkNode(node.members, ctx);
-  } else if (type === "TSEnumMember") {
-    walkNode(node.initializer, ctx);
+    withWriting(ctx, ctx.writing || isMutatingMember(usage), () => walkNode(node.expression, ctx));
+    walkExcept(node, ctx, ["expression"]);
   } else {
     scanTypeImports(node, ctx);
   }
 };
 
+const walkUsageNode = (node: AstNode, type: string, ctx: WalkContext): boolean => {
+  if (type === "CallExpression" || type === "NewExpression") {
+    walkNode(node.callee, ctx, { kind: type === "CallExpression" ? "call" : "new" });
+    walkExcept(node, ctx, ["callee"]);
+    return true;
+  }
+  if (type === "BinaryExpression" && node.operator === "instanceof") {
+    walkNode(node.left, ctx);
+    walkNode(node.right, ctx, { kind: "instanceof" });
+    return true;
+  }
+  if (type === "AssignmentExpression") {
+    withWriting(ctx, true, () => walkPattern(node.left, ctx));
+    walkNode(node.right, ctx);
+    return true;
+  }
+  if (type === "UpdateExpression" || (type === "UnaryExpression" && node.operator === "delete")) {
+    withWriting(ctx, true, () => walkNode(node.argument, ctx));
+    return true;
+  }
+  return false;
+};
+
+const isForbiddenConstructorToken = (node: AstNode, type: string): boolean =>
+  (type === "Literal" && node.value === "constructor") ||
+  (type === "TemplateElement" && isObject(node.value) && node.value.cooked === "constructor");
+
+const recordIdentifier = (node: AstNode, usage: Usage | undefined, ctx: WalkContext) => {
+  if (typeof node.name === "string" && !isBound(node.name, ctx.scopes)) {
+    ctx.globals.push({
+      name: node.name,
+      kind: usage?.kind ?? "bare",
+      member: usage?.kind === "member" ? usage.member : null,
+      mutated: usage?.kind === "member" ? usage.mutated : ctx.writing,
+    });
+  }
+  walkExcept(node, ctx, ["name"]);
+};
+
 const walkSpecial = (
   node: AstNode,
   type: string,
-  memberParent: AstNode | undefined,
+  usage: Usage | undefined,
   ctx: WalkContext,
 ): boolean => {
+  if (type === "Decorator") {
+    ctx.violations.push("decorator is forbidden");
+    return true;
+  }
+  if (isForbiddenConstructorToken(node, type)) {
+    ctx.violations.push("constructor property access is forbidden");
+    return true;
+  }
+  if (type === "ParenthesizedExpression" || type === "ChainExpression") {
+    withWriting(ctx, ctx.writing || isMutatingMember(usage), () => walkNode(node.expression, ctx));
+    return true;
+  }
   if (type === "Identifier") {
-    if (
-      typeof node.name === "string" &&
-      !isBound(node.name, ctx.scopes) &&
-      !isAllowedMemberGlobal(node.name, memberParent)
-    ) {
-      ctx.globals.add(node.name);
-    }
-    scanTypeImports(node.typeAnnotation, ctx);
+    recordIdentifier(node, usage, ctx);
     return true;
   }
   if (type === "MemberExpression") {
-    walkMember(node, ctx);
+    walkMember(node, usage, ctx);
     return true;
   }
   if (type === "VariableDeclarator") {
     walkPattern(node.id, ctx);
-    walkNode(node.init, ctx);
+    walkExcept(node, ctx, ["id"]);
     return true;
   }
   if (type === "Property" || type === "PropertyDefinition" || type === "MethodDefinition") {
@@ -388,7 +443,7 @@ const walkSpecial = (
     return true;
   }
   if (type === "LabeledStatement") {
-    walkNode(node.body, ctx);
+    walkExcept(node, ctx, ["label"]);
     return true;
   }
   return type === "BreakStatement" || type === "ContinueStatement";
@@ -421,7 +476,7 @@ const walkScoped = (node: AstNode, type: string, ctx: WalkContext): boolean => {
     collectPatternNames(node.param, scope);
     withScope(scope, ctx, () => {
       walkPattern(node.param, ctx);
-      walkNode(node.body, ctx);
+      walkExcept(node, ctx, ["param"]);
     });
     return true;
   }
@@ -431,10 +486,7 @@ const walkScoped = (node: AstNode, type: string, ctx: WalkContext): boolean => {
       addIdName(node.id, scope);
     }
     withScope(scope, ctx, () => {
-      walkNode(node.superClass, ctx);
-      walkNode(node.body, ctx);
-      scanTypeImports(node.implements, ctx);
-      scanTypeImports(node.typeParameters, ctx);
+      walkExcept(node, ctx, ["id"]);
     });
     return true;
   }
@@ -469,7 +521,7 @@ const walkImportExport = (node: AstNode, type: string, ctx: WalkContext): boolea
   return false;
 };
 
-const walkNode = (node: unknown, ctx: WalkContext, memberParent?: AstNode) => {
+const walkNode = (node: unknown, ctx: WalkContext, usage?: Usage) => {
   if (Array.isArray(node)) {
     for (const item of node) {
       walkNode(item, ctx);
@@ -481,13 +533,14 @@ const walkNode = (node: unknown, ctx: WalkContext, memberParent?: AstNode) => {
   }
   const type = typeof node.type === "string" ? node.type : "";
   if (type.startsWith("TS")) {
-    walkTsNode(node, type, ctx);
+    walkTsNode(node, type, usage, ctx);
     return;
   }
   if (
     walkImportExport(node, type, ctx) ||
     walkScoped(node, type, ctx) ||
-    walkSpecial(node, type, memberParent, ctx)
+    walkUsageNode(node, type, ctx) ||
+    walkSpecial(node, type, usage, ctx)
   ) {
     return;
   }
@@ -503,10 +556,11 @@ export const extractModuleFacts = (path: string, source: string): ModuleFacts | 
   }
   const ctx: WalkContext = {
     imports: [],
-    globals: new Set(),
+    globals: [],
     violations: [],
     scopes: [],
     wrappers: tsExpressionWrappers(),
+    writing: false,
   };
   walkNode(program, ctx);
   return { imports: ctx.imports, globals: ctx.globals, violations: ctx.violations };
@@ -537,36 +591,74 @@ export const findDependencyCycles = (
   return cycles;
 };
 
-const allowedGlobalsFor = (path: string, policy: BoundaryPolicy): ReadonlySet<string> => {
-  const allowed = new Set(pureGlobals());
-  if (policy.chromeAllowed.has(path)) {
-    for (const name of chromeGlobals()) {
-      allowed.add(name);
-    }
+const isAllowedMemberUse = (use: GlobalUse, path: string, policy: BoundaryPolicy): boolean => {
+  if (use.member === null) {
+    return false;
   }
-  if (policy.fetchAllowed.has(path)) {
-    for (const name of fetchGlobals()) {
-      allowed.add(name);
-    }
+  if (use.name === "chrome" && policy.chromeAllowed.has(path)) {
+    return true;
   }
-  if (policy.clockAllowed.has(path)) {
-    for (const name of clockGlobals()) {
-      allowed.add(name);
-    }
+  if (use.name === "Date" && use.member === "now" && policy.clockAllowed.has(path)) {
+    return true;
   }
-  return allowed;
+  if (
+    policy.fetchAllowed.has(path) &&
+    ((use.name === "AbortSignal" && use.member === "timeout") ||
+      (use.name === "location" && (use.member === "href" || use.member === "origin")))
+  ) {
+    return true;
+  }
+  return pureMembers().get(use.name)?.has(use.member) === true;
 };
+
+const isAllowedCallUse = (name: string, path: string, policy: BoundaryPolicy): boolean =>
+  pureCallables().has(name) ||
+  (policy.fetchAllowed.has(path) && name === "fetch") ||
+  (policy.clockAllowed.has(path) && (name === "setTimeout" || name === "clearTimeout"));
+
+const isAllowedGlobalUse = (use: GlobalUse, path: string, policy: BoundaryPolicy): boolean => {
+  if (use.mutated) {
+    return false;
+  }
+  if (use.kind === "bare") {
+    return bareValueGlobals().has(use.name);
+  }
+  if (use.kind === "call") {
+    return isAllowedCallUse(use.name, path, policy);
+  }
+  if (use.kind === "new") {
+    return (
+      pureConstructables().has(use.name) || (policy.clockAllowed.has(path) && use.name === "Date")
+    );
+  }
+  if (use.kind === "instanceof") {
+    return (
+      pureInstanceof().has(use.name) ||
+      (policy.fetchAllowed.has(path) && use.name === "DOMException")
+    );
+  }
+  return isAllowedMemberUse(use, path, policy);
+};
+
+const describeGlobalUse = (use: GlobalUse): string =>
+  use.member !== null ? `${use.name}.${use.member}` : use.name;
 
 const checkGlobals = (
   path: string,
-  globals: ReadonlySet<string>,
+  globals: readonly GlobalUse[],
   policy: BoundaryPolicy,
 ): string[] => {
-  const allowed = allowedGlobalsFor(path, policy);
-  return [...globals]
-    .filter((name) => !allowed.has(name))
-    .sort()
-    .map((name) => `${path}: forbidden global "${name}"`);
+  const bad = new Set<string>();
+  for (const use of globals) {
+    if (!isAllowedGlobalUse(use, path, policy)) {
+      bad.add(
+        use.mutated
+          ? `${path}: mutating global "${describeGlobalUse(use)}" is forbidden`
+          : `${path}: forbidden global "${describeGlobalUse(use)}"`,
+      );
+    }
+  }
+  return [...bad].sort();
 };
 
 const resolveRelative = (fromPath: string, specifier: string): string | undefined =>

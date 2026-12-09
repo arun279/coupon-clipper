@@ -99,30 +99,56 @@ const emit = (ports: RunPorts, action: string) => {
   ports.trace?.(action);
 };
 
+interface RunContext {
+  tabId: TabId | null;
+  progress: Progress;
+  wroteBlockedAhead: boolean;
+}
+
+const persistBlockedAhead = async (
+  ports: RunPorts,
+  state: RunContext,
+  verdict: HaltVerdict,
+): Promise<void> => {
+  if (verdict.outcome === "blocked" && !state.wroteBlockedAhead) {
+    state.wroteBlockedAhead = await ports.writeRunState({
+      progress: state.progress,
+      outcome: buildResult(state.progress, "blocked", ports.now(), verdict.retryAt),
+    });
+  }
+};
+
 const checkProbe = async (
   ports: RunPorts,
+  state: RunContext,
   tabId: TabId,
 ): Promise<{ readonly kind: "continue" } | StepStatus> => {
   const probed = await ports.probe(tabId);
   ports.onProgress();
-  emit(ports, "DriverProbe");
   if (ports.isAbandoned()) {
     return { kind: "abandoned" };
   }
   if (probed.kind === "tabGone") {
+    emit(ports, "DriverProbe");
     return { kind: "halt", verdict: tabClosedHalt() };
   }
   if (probed.kind === "errorPage" || probed.kind === "failed") {
+    emit(ports, "DriverProbe");
     return { kind: "halt", verdict: interruptedHalt() };
   }
   if (place(probed.url, true, ports.mark) === "signinLoaded") {
-    return { kind: "halt", verdict: { outcome: "blocked", retryAt: retryAt(null, ports.now()) } };
+    const verdict: HaltVerdict = { outcome: "blocked", retryAt: retryAt(null, ports.now()) };
+    await persistBlockedAhead(ports, state, verdict);
+    emit(ports, "DriverProbe");
+    return { kind: "halt", verdict };
   }
+  emit(ports, "DriverProbe");
   return ports.isStopped() ? { kind: "stopped" } : { kind: "continue" };
 };
 
 const evaluateTab = async (
   ports: RunPorts,
+  state: RunContext,
   tabId: TabId,
   tab: RunTabInfo | "closed",
 ): Promise<{ readonly kind: "wait" } | StepStatus> => {
@@ -138,12 +164,15 @@ const evaluateTab = async (
   if (location === "waiting") {
     return { kind: "wait" };
   }
+  if (location === "refused") {
+    const verdict: HaltVerdict = { outcome: "blocked", retryAt: retryAt(null, ports.now()) };
+    await persistBlockedAhead(ports, state, verdict);
+    emit(ports, "DriverPoll");
+    return { kind: "halt", verdict };
+  }
   emit(ports, "DriverPoll");
   if (location === "ready") {
     return ports.isStopped() ? { kind: "stopped" } : { kind: "ok" };
-  }
-  if (location === "refused") {
-    return { kind: "halt", verdict: { outcome: "blocked", retryAt: retryAt(null, ports.now()) } };
   }
   if (location === "unreadable") {
     const granted = await ports.hasHostAccess();
@@ -157,16 +186,16 @@ const evaluateTab = async (
       verdict: granted ? { outcome: "needsSignIn", retryAt: null } : interruptedHalt(),
     };
   }
-  const probed = await checkProbe(ports, tabId);
+  const probed = await checkProbe(ports, state, tabId);
   return probed.kind === "continue" ? { kind: "wait" } : probed;
 };
 
-const landTab = async (ports: RunPorts, tabId: TabId): Promise<StepStatus> => {
+const landTab = async (ports: RunPorts, state: RunContext, tabId: TabId): Promise<StepStatus> => {
   const deadline = ports.now() + SIGNIN_DEADLINE_MS;
   let current = await ports.getTab(tabId);
   ports.onProgress();
   while (!ports.isAbandoned()) {
-    const decision = await evaluateTab(ports, tabId, current);
+    const decision = await evaluateTab(ports, state, tabId, current);
     if (decision.kind !== "wait") {
       return decision;
     }
@@ -212,27 +241,36 @@ const requestReply = async (
 
 const loadContext = async (
   ports: RunPorts,
+  state: RunContext,
   tabId: TabId,
 ): Promise<StepOutcome<{ readonly headers: StoreHeaders }>> => {
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const response = await requestReply(ports, tabId, preferencesRequest);
-    emit(ports, "DriverContext");
     if (response.kind !== "ok") {
+      if (response.kind !== "abandoned") {
+        emit(ports, "DriverContext");
+      }
       return response;
     }
     const reply = readContext(response.reply);
     if (reply.kind === "context") {
+      emit(ports, "DriverContext");
       return ports.isStopped() ? { kind: "stopped" } : { kind: "ok", headers: reply.headers };
     }
     if (reply.kind !== "noContext") {
-      return { kind: "halt", verdict: krogerHalt(reply, ports.now()) };
+      const verdict = krogerHalt(reply, ports.now());
+      await persistBlockedAhead(ports, state, verdict);
+      emit(ports, "DriverContext");
+      return { kind: "halt", verdict };
     }
+    emit(ports, "DriverContext");
   }
   return { kind: "halt", verdict: { outcome: "noContext", retryAt: null } };
 };
 
 const loadEligible = async (
   ports: RunPorts,
+  state: RunContext,
   tabId: TabId,
   headers: StoreHeaders,
 ): Promise<
@@ -248,14 +286,20 @@ const loadEligible = async (
   let hasMore = true;
   while (hasMore) {
     const response = await requestReply(ports, tabId, listRequest(headers, offset));
-    emit(ports, "DriverList");
     if (response.kind !== "ok") {
+      if (response.kind !== "abandoned") {
+        emit(ports, "DriverList");
+      }
       return response;
     }
     const reply = readList(response.reply);
     if (reply.kind !== "page") {
-      return { kind: "halt", verdict: krogerHalt(reply, ports.now()) };
+      const verdict = krogerHalt(reply, ports.now());
+      await persistBlockedAhead(ports, state, verdict);
+      emit(ports, "DriverList");
+      return { kind: "halt", verdict };
     }
+    emit(ports, "DriverList");
     if (ports.isStopped()) {
       return { kind: "stopped" };
     }
@@ -376,6 +420,7 @@ const runClipPool = async (
 
 const finishAfterPool = async (
   ports: RunPorts,
+  state: RunContext,
   tabId: TabId,
   headers: StoreHeaders,
   counters: ClipCounters,
@@ -401,23 +446,19 @@ const finishAfterPool = async (
   }
   const totalsExchange = await ports.send(tabId, totalsRequest(headers));
   ports.onProgress();
-  emit(ports, "DriverTotals");
   if (ports.isAbandoned()) {
     return undefined;
   }
   const resolved = resolveTotalsExchange(totalsExchange, ports.now());
   if (resolved.kind === "blocked") {
+    await persistBlockedAhead(ports, state, { outcome: "blocked", retryAt: resolved.retryAt });
+    emit(ports, "DriverTotals");
     return { progress, result: buildResult(progress, "blocked", ports.now(), resolved.retryAt) };
   }
+  emit(ports, "DriverTotals");
   const finalProgress: Progress = { ...progress, cardTotal: resolved.cardTotal };
   return { progress: finalProgress, result: buildResult(finalProgress, "done", ports.now(), null) };
 };
-
-interface RunContext {
-  tabId: TabId | null;
-  progress: Progress;
-  wroteBlockedAhead: boolean;
-}
 
 const resultFromOutcome = (
   outcome: StepFailure,
@@ -462,7 +503,7 @@ const openAndLand = async (
   if (ports.isStopped()) {
     return { kind: "stopped" };
   }
-  const landed = await landTab(ports, tabId);
+  const landed = await landTab(ports, state, tabId);
   return landed.kind === "ok" ? { kind: "ok", tabId } : landed;
 };
 
@@ -471,11 +512,11 @@ const executeRunBody = async (ports: RunPorts, state: RunContext): Promise<Resul
   if (opened.kind !== "ok") {
     return resultFromOutcome(opened, state.progress, ports.now());
   }
-  const context = await loadContext(ports, opened.tabId);
+  const context = await loadContext(ports, state, opened.tabId);
   if (context.kind !== "ok") {
     return resultFromOutcome(context, state.progress, ports.now());
   }
-  const listed = await loadEligible(ports, opened.tabId, context.headers);
+  const listed = await loadEligible(ports, state, opened.tabId, context.headers);
   if (listed.kind !== "ok") {
     return resultFromOutcome(listed, state.progress, ports.now());
   }
@@ -500,7 +541,13 @@ const executeRunBody = async (ports: RunPorts, state: RunContext): Promise<Resul
   if (ports.isAbandoned()) {
     return undefined;
   }
-  const finished = await finishAfterPool(ports, opened.tabId, context.headers, pooled.counters);
+  const finished = await finishAfterPool(
+    ports,
+    state,
+    opened.tabId,
+    context.headers,
+    pooled.counters,
+  );
   if (finished === undefined) {
     return undefined;
   }

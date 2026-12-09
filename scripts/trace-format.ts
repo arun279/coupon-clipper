@@ -285,6 +285,39 @@ export const missingWitnessOutcomes = (witnesses: readonly TlcWitness[]): readon
   return OUTCOMES.filter((outcome) => !seen.has(outcome));
 };
 
+export const parseDeclaredTraceActions = (source: string): readonly string[] => {
+  const start = source.indexOf("ActionNamed(");
+  if (start < 0) {
+    return [];
+  }
+  const rest = source.slice(start);
+  const end = rest.indexOf("\n\n");
+  const block = end < 0 ? rest : rest.slice(0, end);
+  const actions: string[] = [];
+  for (const match of block.matchAll(/\bname\s*=\s*"[A-Za-z0-9_]+"/g)) {
+    const raw = match[0];
+    const action = raw.slice(raw.indexOf('"') + 1, -1);
+    if (!actions.includes(action)) {
+      actions.push(action);
+    }
+  }
+  return actions;
+};
+
+export const readTraceActions = (traceDataSource: string): ReadonlySet<string> => {
+  const actions = new Set<string>();
+  const prefixLen = 'action |-> "'.length;
+  for (const match of traceDataSource.matchAll(/\baction \|-> "[A-Za-z0-9_]+"/g)) {
+    actions.add(match[0].slice(prefixLen, -1));
+  }
+  return actions;
+};
+
+export const missingTraceActions = (
+  declared: readonly string[],
+  observed: ReadonlySet<string>,
+): readonly string[] => declared.filter((action) => !observed.has(action));
+
 const readField = (block: string, pattern: RegExp): string | undefined => pattern.exec(block)?.[1];
 
 const recordField = (block: string, key: string, valuePattern: string): string | undefined =>

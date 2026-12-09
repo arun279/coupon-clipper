@@ -128,16 +128,17 @@ const landConnectAuthTab = (sim: FakeChrome) => {
   });
 };
 
-const projectStep = (step: TraceStep, deferStoredOutcome: boolean) => ({
+const projectStep = (step: TraceStep) => ({
   action: step.action,
   storedActive: step.storedActive,
   storedStop: step.storedStop,
-  storedOutcome: deferStoredOutcome ? "*" : step.storedOutcome,
+  storedOutcome: step.storedOutcome,
   lastOutcome: step.lastOutcome,
   sweepNonEmpty: step.sweepNonEmpty,
   resweepNonEmpty: step.resweepNonEmpty,
   alarmArmed: step.alarmArmed,
   retryLocked: step.retryLocked,
+  faults: step.faults,
   extTabLoc: step.extTabLoc,
   extTabCount: step.extTabCount,
   quietTicks: step.quietTicks,
@@ -210,11 +211,18 @@ const replayWitnessStepByStep = async (witness: TlcWitness): Promise<FakeChrome>
       await sim.sendMessage({ type: "stop" }, POPUP_URL);
       await sim.flushMicrotasks();
     },
-    KrogerChanges: (step) => applyKrogerState(sim, step.env.kroger),
+    KrogerChanges: (step) => {
+      sim.faultCount += 1;
+      applyKrogerState(sim, step.env.kroger);
+    },
     KrogerRecovers: () => applyKrogerState(sim, "ok"),
-    SessionLapses: (step) => applySessionState(sim, step.env.session),
+    SessionLapses: (step) => {
+      sim.faultCount += 1;
+      applySessionState(sim, step.env.session);
+    },
     UserSignsIn: () => applySessionState(sim, "in"),
     GoOffline: (step) => {
+      sim.faultCount += 1;
       sim.online = step.env.online;
     },
     GoOnline: (step) => {
@@ -290,21 +298,18 @@ describe("Model -> Code step-by-step TLC witness replay", () => {
     it(`replays TLC witness ${witness.name} (${witness.outcome}) step-by-step with exact action and observation match`, async () => {
       const sim = await replayWitnessStepByStep(witness);
       sim.assertInvariants();
+      const settled = sim.readStored();
+      expect(settled.run).toBeNull();
+      expect(settled.sweep).toEqual([]);
+      expect(settled.resweep).toEqual([]);
+      expect(sim.alarms.size).toBe(0);
 
-      const expectedStream = witness.steps
-        .map((step, idx) => ({
-          step,
-          defer: witness.steps[idx + 1]?.action === "DriverDecide",
-        }))
-        .filter(({ step }) => CODE_EMITTED_ACTIONS.has(step.action));
-
+      const expectedStream = witness.steps.filter((step) => CODE_EMITTED_ACTIONS.has(step.action));
       const actualStream = sim.recordedSteps.filter((step) =>
         CODE_EMITTED_ACTIONS.has(step.action),
       );
 
-      expect(actualStream.map((s) => s.action)).toEqual(
-        expectedStream.map(({ step }) => step.action),
-      );
+      expect(actualStream.map((s) => s.action)).toEqual(expectedStream.map((step) => step.action));
 
       for (let i = 0; i < expectedStream.length; i += 1) {
         const expected = expectedStream[i];
@@ -313,9 +318,9 @@ describe("Model -> Code step-by-step TLC witness replay", () => {
           throw new Error(`Missing step ${String(i)} in ${witness.name}`);
         }
         expect(
-          projectStep(actual, expected.defer),
-          `${witness.name} step ${String(i)} (${expected.step.action})`,
-        ).toEqual(projectStep(expected.step, expected.defer));
+          projectStep(actual),
+          `${witness.name} step ${String(i)} (${expected.action})`,
+        ).toEqual(projectStep(expected));
       }
     });
   }
