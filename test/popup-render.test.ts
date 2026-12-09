@@ -81,13 +81,24 @@ const makeFakeDoc = (hasButton = true) => {
     new FakeElement("span", { slot: "announce" }),
     new FakeElement("span", { slot: "unknownSlot" }),
   ];
+  const stopBtn = new FakeElement("button", { action: "stop" });
   const ifEl = new FakeElement("p", { if: "eta" });
   const unlessEl = new FakeElement("p", { unless: "n" });
   const hrefEl = new FakeElement("a", { href: "updateUrl" });
   const missingHrefEl = new FakeElement("a", {});
   const cutEl = new FakeElement("div");
   const progress = new FakeProgress();
-  const elements = [h1, actionBtn, ...slotElements, ifEl, unlessEl, hrefEl, missingHrefEl, cutEl];
+  const elements = [
+    h1,
+    actionBtn,
+    stopBtn,
+    ...slotElements,
+    ifEl,
+    unlessEl,
+    hrefEl,
+    missingHrefEl,
+    cutEl,
+  ];
   let active: FakeElement | null = null;
   let replaceCount = 0;
   let missingTemplate = false;
@@ -106,21 +117,27 @@ const makeFakeDoc = (hasButton = true) => {
     },
   };
 
+  const usable = (el: FakeElement, enabled = true): FakeElement | null =>
+    enabled && !el.disabled && !el.hidden ? el : null;
+
+  const queryOne = (selector: string): FakeElement | null => {
+    const map = new Map<string, () => FakeElement | null>([
+      ["h1", () => (hasH1 ? h1 : null)],
+      [".actions .btn:not(:disabled, [hidden])", () => usable(actionBtn, hasButton)],
+      ['[data-action="stop"]:not(:disabled, [hidden])', () => usable(stopBtn)],
+      ['[data-action="start"]:not(:disabled, [hidden])', () => usable(actionBtn)],
+      ['[data-action="allow"]:not(:disabled, [hidden])', () => (hasButton ? actionBtn : null)],
+    ]);
+    return map.get(selector)?.() ?? null;
+  };
+
   const doc: PopupDocument = {
     root: {
       contains: (target) => target instanceof FakeElement && elements.includes(target),
       replaceChildren: () => {
         replaceCount += 1;
       },
-      querySelector: (selector) => {
-        if (selector === "h1") {
-          return hasH1 ? h1 : null;
-        }
-        if (selector === ".actions .btn:not(:disabled, [hidden])") {
-          return hasButton && !actionBtn.disabled && !actionBtn.hidden ? actionBtn : null;
-        }
-        return null;
-      },
+      querySelector: queryOne,
       querySelectorAll: (selector) => {
         if (selector === "[data-if]") {
           return [ifEl];
@@ -163,6 +180,7 @@ const makeFakeDoc = (hasButton = true) => {
     doc,
     h1,
     actionBtn,
+    stopBtn,
     slotElements,
     ifEl,
     unlessEl,
@@ -330,6 +348,35 @@ describe("createPopupRenderer", () => {
     const rNoBtn = createPopupRenderer(fNoBtn.doc);
     rNoBtn.focusStart();
     expect(fNoBtn.h1.focused).toBe(true);
+
+    const fSwap = makeFakeDoc();
+    const rSwap = createPopupRenderer(fSwap.doc);
+    fSwap.setActive(fSwap.stopBtn);
+    fSwap.stopBtn.visible = false;
+    rSwap.render({ state: "running", slots: { announce: "Clipping 10 coupons." }, progress: null });
+    expect(fSwap.stopBtn.focused).toBe(true);
+    expect(fSwap.h1.focused).toBe(false);
+
+    fSwap.stopBtn.focused = false;
+    fSwap.stopBtn.disabled = true;
+    rSwap.render({ state: "stopping", slots: { announce: "Stopping." }, progress: null });
+    expect(fSwap.stopBtn.focused).toBe(false);
+    expect(fSwap.h1.focused).toBe(true);
+
+    const fAllowAction = makeFakeDoc(true);
+    const rAllowAction = createPopupRenderer(fAllowAction.doc);
+    const allowPrev = new FakeElement("button", { action: "allow" });
+    allowPrev.visible = false;
+    fAllowAction.setActive(fAllowAction.actionBtn);
+    fAllowAction.actionBtn.dataset.action = "allow";
+    fAllowAction.actionBtn.visible = false;
+    rAllowAction.render({ state: "needs-access", slots: { announce: "Allow" }, progress: null });
+    expect(fAllowAction.actionBtn.focused).toBe(true);
+
+    fAllowAction.actionBtn.focused = false;
+    fAllowAction.actionBtn.dataset.action = "start";
+    rAllowAction.render({ state: "ready", slots: { announce: "" }, progress: null });
+    expect(fAllowAction.actionBtn.focused).toBe(true);
 
     const fOutside = makeFakeDoc();
     const rOutside = createPopupRenderer(fOutside.doc);

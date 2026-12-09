@@ -6,7 +6,7 @@ export interface ZipEntry {
 }
 
 const DOS_TIME = 0;
-const DOS_DATE = (46 << 9) | (1 << 5) | 1;
+const DOS_DATE = 0x5c21;
 const METHOD_STORE = 0;
 const METHOD_DEFLATE = 8;
 
@@ -19,13 +19,15 @@ const writeU32 = (buf: Buffer, offset: number, value: number) => {
 };
 
 export const buildZip = (entries: readonly ZipEntry[]): Buffer => {
-  const sorted = [...entries].sort((a, b) => a.name.localeCompare(b.name));
+  const prepared = entries
+    .map((entry) => ({ nameBytes: Buffer.from(entry.name, "utf8"), data: entry.data }))
+    .sort((a, b) => Buffer.compare(a.nameBytes, b.nameBytes));
   const localParts: Buffer[] = [];
   const centralParts: Buffer[] = [];
   let offset = 0;
 
-  for (const entry of sorted) {
-    const nameBytes = Buffer.from(entry.name, "utf8");
+  for (const entry of prepared) {
+    const { nameBytes } = entry;
     const raw = Buffer.from(entry.data);
     const deflated = deflateRawSync(raw, { level: 9 });
     const useDeflate = deflated.length < raw.length;
@@ -70,8 +72,8 @@ export const buildZip = (entries: readonly ZipEntry[]): Buffer => {
   const centralSize = centralParts.reduce((total, part) => total + part.length, 0);
   const eocd = Buffer.alloc(22);
   writeU32(eocd, 0, 0x06054b50);
-  writeU16(eocd, 8, sorted.length);
-  writeU16(eocd, 10, sorted.length);
+  writeU16(eocd, 8, prepared.length);
+  writeU16(eocd, 10, prepared.length);
   writeU32(eocd, 12, centralSize);
   writeU32(eocd, 16, offset);
 

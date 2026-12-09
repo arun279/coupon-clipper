@@ -1,3 +1,4 @@
+import { at } from "./shape.ts";
 import type { PopupView, ViewSlots } from "./view.ts";
 
 export interface PopupElement {
@@ -47,47 +48,12 @@ const slotOf = (slots: ViewSlots, name: string | undefined): string | undefined 
   if (name === undefined) {
     return undefined;
   }
-  switch (name) {
-    case "n":
-      return slots.n;
-    case "t":
-      return slots.t;
-    case "left":
-      return slots.left;
-    case "eta":
-      return slots.eta;
-    case "nCoupons":
-      return slots.nCoupons;
-    case "clippedLabel":
-      return slots.clippedLabel;
-    case "cardTotal":
-      return slots.cardTotal;
-    case "dollars":
-      return slots.dollars;
-    case "cents":
-      return slots.cents;
-    case "boostCoupons":
-      return slots.boostCoupons;
-    case "when":
-      return slots.when;
-    case "retryAt":
-      return slots.retryAt;
-    case "again":
-      return slots.again;
-    case "version":
-      return slots.version;
-    case "updateUrl":
-      return slots.updateUrl;
-    case "cause":
-      return slots.cause;
-    case "fix":
-      return slots.fix;
-    case "announce":
-      return slots.announce;
-    default:
-      return undefined;
-  }
+  const value = at(slots, name);
+  return typeof value === "string" ? value : undefined;
 };
+
+const isActionName = (value: string | undefined): value is "start" | "stop" | "allow" =>
+  value === "start" || value === "stop" || value === "allow";
 
 const fillView = (root: PopupRoot, shown: PopupView) => {
   for (const element of root.querySelectorAll("[data-if]")) {
@@ -141,7 +107,9 @@ export const createPopupRenderer = <TFragment>(doc: PopupDocument<TFragment>): P
   };
 
   const render = (shown: PopupView) => {
-    const hadFocus = doc.root.contains(doc.activeElement());
+    const previousActive = doc.activeElement();
+    const hadFocus = doc.root.contains(previousActive);
+    const prevAction = previousActive?.dataset.action;
     if (shown.state !== shownState) {
       const template = doc.templateFor(shown.state);
       if (template !== null) {
@@ -154,7 +122,10 @@ export const createPopupRenderer = <TFragment>(doc: PopupDocument<TFragment>): P
       doc.status.textContent = shown.slots.announce;
     }
     if (hadFocus && !focusIsUsable()) {
-      doc.root.querySelector("h1")?.focus();
+      const sameAction = isActionName(prevAction)
+        ? doc.root.querySelector(`[data-action="${prevAction}"]:not(:disabled, [hidden])`)
+        : null;
+      (sameAction ?? doc.root.querySelector("h1"))?.focus();
     }
   };
 

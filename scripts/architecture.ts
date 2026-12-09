@@ -39,7 +39,7 @@ export const defaultPolicy = (): BoundaryPolicy => ({
     ],
     "src/view.ts": ["src/state.ts"],
     "src/popup.ts": ["src/messages.ts", "src/shape.ts", "src/state.ts", "src/view.ts"],
-    "src/popup-render.ts": ["src/view.ts"],
+    "src/popup-render.ts": ["src/shape.ts", "src/view.ts"],
     "src/background.ts": ["src/marks.ts", "src/messages.ts", "src/worker.ts"],
     "src/popup-page.ts": [
       "src/messages.ts",
@@ -69,7 +69,7 @@ const pureMembers = (): ReadonlyMap<string, ReadonlySet<string>> =>
   new Map([
     ["Array", new Set(["isArray"])],
     ["Date", new Set(["parse"])],
-    ["Intl", new Set(["DateTimeFormat"])],
+    ["Intl", new Set(["DateTimeFormat", "NumberFormat"])],
     ["JSON", new Set(["parse", "stringify"])],
     ["Math", new Set(["abs", "ceil", "floor", "max", "min", "round", "trunc"])],
     [

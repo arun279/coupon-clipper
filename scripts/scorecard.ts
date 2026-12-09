@@ -129,6 +129,29 @@ export const parseMetricFloor = (raw: string): MetricFloor | undefined => {
   return { files, lowestPct, lowestFile };
 };
 
+export const mergeMetricFloors = (
+  floors: ReadonlyArray<MetricFloor | undefined>,
+  expectedFiles: number,
+): MetricFloor | undefined => {
+  if (floors.length === 0) {
+    return undefined;
+  }
+  let files = 0;
+  let lowestPct = 101;
+  let lowestFile = "";
+  for (const floor of floors) {
+    if (floor === undefined) {
+      return undefined;
+    }
+    files += floor.files;
+    if (floor.lowestPct < lowestPct) {
+      lowestPct = floor.lowestPct;
+      lowestFile = floor.lowestFile;
+    }
+  }
+  return files === expectedFiles ? { files, lowestPct, lowestFile } : undefined;
+};
+
 export const summarizeBundle = (report: SizeReport): BundleSummary | undefined => {
   const zip = report.measurements.find((entry) => entry.path === "coupon-clipper.zip");
   if (zip === undefined || report.measurements.length === 0) {

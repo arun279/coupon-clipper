@@ -1,11 +1,6 @@
 import { describe, expect, expectTypeOf, it } from "vitest";
-import type { Stored } from "../src/state.ts";
-import {
-  ALARM_NAME,
-  MIN_ALARM_SPACING_MS,
-  STORAGE_KEY,
-  type WorkerBrowser,
-} from "../src/worker.ts";
+import { STORAGE_KEY, type Stored } from "../src/state.ts";
+import { ALARM_NAME, MIN_ALARM_SPACING_MS, type WorkerBrowser } from "../src/worker.ts";
 import { toMark, toTabId, toWindowId } from "./brands.ts";
 import {
   createGate,

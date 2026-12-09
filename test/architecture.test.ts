@@ -36,7 +36,7 @@ describe("architecture boundary gate", () => {
       "src/worker.ts->src/marks.ts,src/messages.ts,src/run.ts,src/shape.ts,src/state.ts,src/transport.ts,src/verdicts.ts",
       "src/view.ts->src/state.ts",
       "src/popup.ts->src/messages.ts,src/shape.ts,src/state.ts,src/view.ts",
-      "src/popup-render.ts->src/view.ts",
+      "src/popup-render.ts->src/shape.ts,src/view.ts",
       "src/background.ts->src/marks.ts,src/messages.ts,src/worker.ts",
       "src/popup-page.ts->src/messages.ts,src/popup-render.ts,src/popup.ts,src/shape.ts,src/state.ts",
     ]);
@@ -59,7 +59,7 @@ describe("architecture boundary gate", () => {
         '  new Error("e"), new Map(), new Promise(() => undefined), new RegExp("a"), new Set(),',
         '  new TextDecoder(), new URL("https://x"), new URLSearchParams(),',
         "  x instanceof Error, x instanceof Map, x instanceof RegExp, x instanceof Set, x instanceof URL,",
-        '  Array.isArray(x), Date.parse("2026-01-01"), new Intl.DateTimeFormat(), JSON.parse("{}"), JSON.stringify({}),',
+        '  Array.isArray(x), Date.parse("2026-01-01"), new Intl.DateTimeFormat(), new Intl.NumberFormat(), JSON.parse("{}"), JSON.stringify({}),',
         "  Math.abs(1), Math.ceil(1), Math.floor(1), Math.max(1, 2), Math.min(1, 2), Math.round(1), Math.trunc(1),",
         '  Number.NaN, Number.isFinite(1), Number.isInteger(1), Number.isNaN(1), Number.isSafeInteger(1), Number.parseFloat("1"), Number.parseInt("1", 10),',
         '  Object.entries({}), Object.fromEntries([]), Object.hasOwn({}, "a"), Object.is(1, 1), Object.keys({}), Object.values({}),',

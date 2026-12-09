@@ -1,7 +1,14 @@
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { sep } from "node:path";
 import { collectBundleSizes } from "./check-size.ts";
-import { summarizeBundle, summarizeCoverage, summarizeMutation } from "./scorecard.ts";
+import { expectedMutatedFiles } from "./mutation-groups.ts";
+import {
+  mergeMetricFloors,
+  parseMetricFloor,
+  summarizeBundle,
+  summarizeCoverage,
+  summarizeMutation,
+} from "./scorecard.ts";
 import { evaluateSizeBudgets, parseSizeBudgets } from "./size-budget.ts";
 
 const writeOutput = (payload: string) => {
@@ -23,6 +30,22 @@ if (kind === "bundle") {
         writeOutput(JSON.stringify(summary));
       }
     }
+  }
+} else if (kind === "mutation-merge") {
+  const results = [process.env.ENGINE_RESULT, process.env.UI_RESULT, process.env.SCRIPTS_RESULT];
+  const merged = mergeMetricFloors(
+    [
+      parseMetricFloor(process.env.ENGINE_JSON ?? ""),
+      parseMetricFloor(process.env.UI_JSON ?? ""),
+      parseMetricFloor(process.env.SCRIPTS_JSON ?? ""),
+    ],
+    expectedMutatedFiles().size,
+  );
+  if (merged !== undefined) {
+    writeOutput(JSON.stringify(merged));
+  }
+  if (!results.every((value) => value === "success") || merged === undefined) {
+    process.exitCode = 1;
   }
 } else {
   const reportPath =

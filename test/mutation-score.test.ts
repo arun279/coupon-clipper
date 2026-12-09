@@ -1,5 +1,12 @@
+import { readdirSync, readFileSync } from "node:fs";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import {
+  expectedMutatedFiles,
+  isMutationGroup,
+  MUTATION_GROUP_NAMES,
+  MUTATION_GROUPS,
+} from "../scripts/mutation-groups.ts";
 import { scoreOf } from "../scripts/mutation-score.ts";
 
 const LIMIT = "Hit limit reached (101/100)";
@@ -129,5 +136,21 @@ describe("scoreOf", () => {
         );
       }),
     );
+  });
+
+  it("keeps MUTATION_GROUPS disjoint and in sync with stryker.config.json", () => {
+    const config: unknown = JSON.parse(readFileSync("stryker.config.json", "utf8"));
+    expect(typeof config === "object" && config !== null && "mutate" in config).toBe(true);
+    const allSrc = readdirSync("src")
+      .filter((name) => name.endsWith(".ts"))
+      .map((name) => `src/${name}`);
+    const flat = MUTATION_GROUP_NAMES.flatMap((group) => MUTATION_GROUPS[group]);
+    expect(new Set(flat).size).toBe(flat.length);
+    for (const file of allSrc) {
+      expect(expectedMutatedFiles().has(file)).toBe(true);
+    }
+    expect(isMutationGroup("engine")).toBe(true);
+    expect(isMutationGroup("other")).toBe(false);
+    expect(expectedMutatedFiles("ui").size).toBe(MUTATION_GROUPS.ui.length);
   });
 });

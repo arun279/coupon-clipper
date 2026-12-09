@@ -22,9 +22,6 @@ export const tlaComments = (source: string): number => {
 export const lineComments = (source: string): number =>
   source.split("\n").filter((line) => line.startsWith("#")).length;
 
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] as const;
-const PNG_TEXT_CHUNKS = new Set(["tEXt", "zTXt", "iTXt"]);
-
 const readChunkType = (view: DataView, offset: number): string =>
   String.fromCharCode(
     view.getUint8(offset + 4),
@@ -45,9 +42,11 @@ const readChunkEnd = (view: DataView, bytes: Uint8Array, offset: number): number
 };
 
 export const pngComments = (bytes: Uint8Array): number => {
-  if (bytes.length < 8 || PNG_SIGNATURE.some((value, index) => bytes.at(index) !== value)) {
+  const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  if (bytes.length < 8 || signature.some((value, index) => bytes.at(index) !== value)) {
     throw new Error("invalid PNG signature");
   }
+  const metadataChunks = new Set(["tEXt", "zTXt", "iTXt", "eXIf"]);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let offset = 8;
   let count = 0;
@@ -55,7 +54,7 @@ export const pngComments = (bytes: Uint8Array): number => {
   while (offset < bytes.length) {
     const next = readChunkEnd(view, bytes, offset);
     const type = readChunkType(view, offset);
-    count += PNG_TEXT_CHUNKS.has(type) ? 1 : 0;
+    count += metadataChunks.has(type) ? 1 : 0;
     offset = next;
     if (type === "IEND") {
       sawEnd = true;

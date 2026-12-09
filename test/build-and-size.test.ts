@@ -73,25 +73,35 @@ describe("buildZip deterministic archive builder", () => {
     const tiny = Buffer.from("hi", "utf8");
     const equalLength = Buffer.from("123456", "utf8");
     const zipA = buildZip([
+      { name: "ä.txt", data: tiny },
       { name: "z.txt", data: tiny },
-      { name: "a-café.txt", data: compressible },
-      { name: "m.txt", data: equalLength },
+      { name: "icons/icon-16.png", data: equalLength },
+      { name: "background.js", data: compressible },
+      { name: "Z.txt", data: tiny },
     ]);
     const zipB = buildZip([
-      { name: "a-café.txt", data: compressible },
-      { name: "m.txt", data: equalLength },
+      { name: "Z.txt", data: tiny },
+      { name: "background.js", data: compressible },
+      { name: "icons/icon-16.png", data: equalLength },
       { name: "z.txt", data: tiny },
+      { name: "ä.txt", data: tiny },
     ]);
     expect(zipA.equals(zipB)).toBe(true);
 
     const extracted = parseZip(zipA);
-    expect(extracted.map((e) => e.name)).toEqual(["a-café.txt", "m.txt", "z.txt"]);
-    expect(extracted[0]?.method).toBe(8);
-    expect(extracted[0]?.data.equals(compressible)).toBe(true);
-    expect(extracted[1]?.method).toBe(0);
-    expect(extracted[1]?.data.equals(equalLength)).toBe(true);
+    expect(extracted.map((e) => e.name)).toEqual([
+      "Z.txt",
+      "background.js",
+      "icons/icon-16.png",
+      "z.txt",
+      "ä.txt",
+    ]);
+    expect(extracted[1]?.method).toBe(8);
+    expect(extracted[1]?.data.equals(compressible)).toBe(true);
     expect(extracted[2]?.method).toBe(0);
-    expect(extracted[2]?.data.equals(tiny)).toBe(true);
+    expect(extracted[2]?.data.equals(equalLength)).toBe(true);
+    expect(extracted[0]?.method).toBe(0);
+    expect(extracted[0]?.data.equals(tiny)).toBe(true);
   });
 });
 

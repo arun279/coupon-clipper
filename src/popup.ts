@@ -40,6 +40,9 @@ const sendWithTimeout = async (env: PopupEnv, message: Message): Promise<unknown
 const hasErrorField = (reply: unknown): boolean =>
   !isObject(reply) || typeof at(reply, "error") === "string";
 
+const MAX_TIMER_MS = 2_147_483_647;
+const RETRY_GRACE_MS = 25;
+
 export const createPopupController = (env: PopupEnv): PopupController => {
   let stored: Stored = parseState(undefined);
   let hasAccess = true;
@@ -47,13 +50,42 @@ export const createPopupController = (env: PopupEnv): PopupController => {
   let joined = false;
   let starting = false;
   let stopping = false;
+  let startPending = false;
+  let storageSeq = 0;
   let disposed = false;
   let unsubscribe: (() => void) | null = null;
+  let cancelRetryTimer: (() => void) | null = null;
+
+  const lockedUntil = (): number | null =>
+    stored.run === null &&
+    stored.last?.outcome === "blocked" &&
+    stored.last.retryAt !== null &&
+    stored.last.retryAt > env.now()
+      ? stored.last.retryAt
+      : null;
+
+  const clearRetryTimer = () => {
+    cancelRetryTimer?.();
+    cancelRetryTimer = null;
+  };
+
+  const syncRetryTimer = () => {
+    clearRetryTimer();
+    const deadline = lockedUntil();
+    if (deadline !== null) {
+      const delay = Math.min(Math.max(1, deadline - env.now() + RETRY_GRACE_MS), MAX_TIMER_MS);
+      cancelRetryTimer = env.scheduleTimeout(() => {
+        cancelRetryTimer = null;
+        paint();
+      }, delay);
+    }
+  };
 
   const paint = (focus = false) => {
     if (disposed) {
       return;
     }
+    syncRetryTimer();
     env.render(
       view(stored, {
         online: env.isOnline(),
@@ -90,13 +122,10 @@ export const createPopupController = (env: PopupEnv): PopupController => {
     return hasAccess;
   };
 
-  const isLockedNow = (): boolean =>
-    stored.last?.outcome === "blocked" &&
-    stored.last.retryAt !== null &&
-    stored.last.retryAt > env.now();
-
   const init = async (): Promise<void> => {
     unsubscribe = env.onStorageChanged((nextRaw) => {
+      storageSeq += 1;
+      noAnswer = false;
       applyStored(nextRaw);
       paint();
     });
@@ -104,23 +133,32 @@ export const createPopupController = (env: PopupEnv): PopupController => {
       env.readStored().catch(() => undefined),
       refreshAccess(),
     ]);
-    applyStored(rawStored);
+    if (storageSeq === 0) {
+      applyStored(rawStored);
+    }
     paint(true);
+    const seqBeforeHello = storageSeq;
     const reply = await sendWithTimeout(env, { type: "hello" });
     if (hasErrorField(reply)) {
-      noAnswer = true;
-      paint();
+      if (storageSeq === seqBeforeHello) {
+        noAnswer = true;
+        paint();
+      }
       return;
     }
     noAnswer = false;
-    applyStored(at(reply, "state"));
+    if (storageSeq === seqBeforeHello) {
+      applyStored(at(reply, "state"));
+    }
     paint();
   };
 
-  const applyClipReply = (reply: unknown) => {
+  const applyClipReply = (reply: unknown, seqBeforeClip: number) => {
     if (hasErrorField(reply)) {
       starting = false;
-      noAnswer = true;
+      if (storageSeq === seqBeforeClip) {
+        noAnswer = true;
+      }
       paint();
       return;
     }
@@ -132,12 +170,14 @@ export const createPopupController = (env: PopupEnv): PopupController => {
     }
     if (at(reply, "locked") === true) {
       starting = false;
-      applyStored(at(reply, "state"));
+      if (storageSeq === seqBeforeClip) {
+        applyStored(at(reply, "state"));
+      }
       paint();
     }
   };
 
-  const start = async (): Promise<void> => {
+  const runStart = async (): Promise<void> => {
     const accessOk = await refreshAccess();
     if (!env.isOnline() || !accessOk) {
       noAnswer = false;
@@ -151,23 +191,39 @@ export const createPopupController = (env: PopupEnv): PopupController => {
       return;
     }
     noAnswer = false;
-    if (stored.run === null && !isLockedNow()) {
+    if (stored.run === null && lockedUntil() === null) {
       starting = true;
       paint();
     }
-    applyClipReply(await sendWithTimeout(env, { type: "clip", windowId }));
+    const seqBeforeClip = storageSeq;
+    applyClipReply(await sendWithTimeout(env, { type: "clip", windowId }), seqBeforeClip);
+  };
+
+  const start = async (): Promise<void> => {
+    if (startPending) {
+      return;
+    }
+    startPending = true;
+    try {
+      await runStart();
+    } finally {
+      startPending = false;
+    }
   };
 
   const stop = async (): Promise<void> => {
     noAnswer = false;
-    if (stored.run !== null) {
+    if (stored.run !== null || starting) {
       stopping = true;
       paint();
     }
+    const seqBeforeStop = storageSeq;
     const reply = await sendWithTimeout(env, { type: "stop" });
     if (hasErrorField(reply)) {
       stopping = false;
-      noAnswer = true;
+      if (storageSeq === seqBeforeStop) {
+        noAnswer = true;
+      }
       paint();
     }
   };
@@ -180,6 +236,7 @@ export const createPopupController = (env: PopupEnv): PopupController => {
 
   const dispose = () => {
     disposed = true;
+    clearRetryTimer();
     unsubscribe?.();
     unsubscribe = null;
   };

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { Message, WindowId } from "../src/messages.ts";
 import { createPopupController, MESSAGE_TIMEOUT_MS, type PopupEnv } from "../src/popup.ts";
-import type { Stored } from "../src/state.ts";
+import { STORAGE_KEY, type Stored } from "../src/state.ts";
 import type { PopupView } from "../src/view.ts";
 import { toMark, toWindowId } from "./brands.ts";
+import { FakeChrome, POPUP_URL } from "./sim/fake-chrome.ts";
 
 const MARK = toMark("cc-22222222-2222-4222-8222-222222222222");
 const WIN = toWindowId(7);
@@ -135,28 +136,29 @@ const startInit = async (env: PopupEnv) => {
   return { controller, initPromise };
 };
 
+const doneStored = (): Stored => ({
+  schema: 1,
+  run: null,
+  last: {
+    outcome: "done",
+    endedAt: NOW - 1_000,
+    total: 5,
+    done: 5,
+    clipped: 5,
+    cardTotal: null,
+    boostSkipped: 0,
+    retryAt: null,
+    seen: true,
+  },
+  sweep: [],
+  resweep: [],
+});
+
 describe("createPopupController", () => {
   it("paints immediately from storage before hello replies and re-renders on storage changes", async () => {
     const helloGate = createGate<unknown>();
-    const initialDone: Stored = {
-      schema: 1,
-      run: null,
-      last: {
-        outcome: "done",
-        endedAt: NOW - 1_000,
-        total: 5,
-        done: 5,
-        clipped: 5,
-        cardTotal: null,
-        boostSkipped: 0,
-        retryAt: null,
-        seen: true,
-      },
-      sweep: [],
-      resweep: [],
-    };
     const h = makeHarness({
-      readStored: async () => initialDone,
+      readStored: async () => doneStored(),
       sendMessage: async (message) => {
         h.sent.push(message);
         return await helloGate.promise;
@@ -457,5 +459,208 @@ describe("createPopupController", () => {
     await Promise.all([p1, p2, p3, p4]);
     await cDisp.allow();
     expect(hDisp.rendered).toHaveLength(rendersBeforeDispose);
+  });
+
+  it("preserves newer storage updates across awaits, clears sticky noAnswer, and guards Start double-clicks", async () => {
+    const done = doneStored();
+
+    const readGate = createGate<unknown>();
+    const helloGate = createGate<unknown>();
+    const hOrder = makeHarness({
+      readStored: () => readGate.promise,
+      sendMessage: async () => await helloGate.promise,
+    });
+    const cOrder = createPopupController(hOrder.env);
+    const initP = cOrder.init();
+    hOrder.emitStorage(done);
+    expect(hOrder.rendered.at(-1)?.state).toBe("done");
+    readGate.resolve(activeStored(false));
+    for (let i = 0; i < 6; i += 1) {
+      await Promise.resolve();
+    }
+    expect(hOrder.rendered.at(-1)?.state).toBe("done");
+    hOrder.emitStorage(done);
+    helloGate.resolve({ state: activeStored(false) });
+    await initP;
+    expect(hOrder.rendered.at(-1)?.state).toBe("done");
+
+    const hLateTimeout = makeHarness({
+      sendMessage: () => new Promise(() => undefined),
+    });
+    const cLateTimeout = createPopupController(hLateTimeout.env);
+    const pTimeout = cLateTimeout.init();
+    for (let i = 0; i < 6; i += 1) {
+      await Promise.resolve();
+    }
+    hLateTimeout.emitStorage(activeStored(false));
+    hLateTimeout.fireLatestTimer();
+    await pTimeout;
+    expect(hLateTimeout.rendered.at(-1)?.state).toBe("running");
+
+    const hRecover = makeHarness({
+      sendMessage: async (message) =>
+        message.type === "hello" ? { state: undefined } : new Promise(() => undefined),
+    });
+    const cRecover = createPopupController(hRecover.env);
+    await cRecover.init();
+    const pClipSlow = cRecover.start();
+    for (let i = 0; i < 8; i += 1) {
+      await Promise.resolve();
+    }
+    hRecover.fireLatestTimer();
+    await pClipSlow;
+    expect(hRecover.rendered.at(-1)?.state).toBe("error");
+    hRecover.emitStorage(activeStored(false));
+    expect(hRecover.rendered.at(-1)?.state).toBe("running");
+
+    const clipRace = createGate<unknown>();
+    const hDouble = makeHarness({
+      sendMessage: async (message) => {
+        hDouble.sent.push(message);
+        if (message.type === "hello") {
+          return { state: undefined };
+        }
+        return await clipRace.promise;
+      },
+    });
+    const cDouble = createPopupController(hDouble.env);
+    await cDouble.init();
+    const pA = cDouble.start();
+    const pB = cDouble.start();
+    for (let i = 0; i < 8; i += 1) {
+      await Promise.resolve();
+    }
+    expect(hDouble.sent.filter((m) => m.type === "clip")).toHaveLength(1);
+    const pStopEarly = cDouble.stop();
+    await Promise.resolve();
+    expect(hDouble.rendered.at(-1)?.state).toBe("stopping");
+    hDouble.emitStorage(done);
+    clipRace.resolve({ locked: true, state: activeStored(false) });
+    await Promise.all([pA, pB, pStopEarly]);
+    expect(hDouble.rendered.at(-1)?.state).toBe("done");
+
+    const hClipErrAfterStorage = makeHarness({
+      sendMessage: async (message) => {
+        if (message.type === "hello") {
+          return { state: undefined };
+        }
+        hClipErrAfterStorage.emitStorage(activeStored(false));
+        return { error: "late" };
+      },
+    });
+    const cClipErr = createPopupController(hClipErrAfterStorage.env);
+    await cClipErr.init();
+    await cClipErr.start();
+    expect(hClipErrAfterStorage.rendered.at(-1)?.state).toBe("running");
+    await cClipErr.stop();
+    expect(hClipErrAfterStorage.rendered.at(-1)?.state).toBe("running");
+  });
+
+  it("schedules, caps, fires, and cancels the retryAt cooldown repaint timer", async () => {
+    const blockedSoon: Stored = {
+      schema: 1,
+      run: null,
+      last: {
+        outcome: "blocked",
+        endedAt: NOW - 1_000,
+        total: 10,
+        done: 0,
+        clipped: 0,
+        cardTotal: null,
+        boostSkipped: 0,
+        retryAt: NOW + 2_000,
+        seen: true,
+      },
+      sweep: [],
+      resweep: [],
+    };
+    const hRetry = makeHarness({
+      readStored: async () => blockedSoon,
+      sendMessage: async () => ({ state: blockedSoon }),
+    });
+    const cRetry = createPopupController(hRetry.env);
+    await cRetry.init();
+    expect(hRetry.rendered.at(-1)?.state).toBe("refused");
+    expect(hRetry.rendered.at(-1)?.slots.retryAt).toBeDefined();
+    const retryTimer = hRetry.timers.at(-1);
+    expect(retryTimer?.ms).toBe(2_025);
+    expect(retryTimer?.cancelled).toBe(false);
+    hRetry.setNow(NOW + 2_025);
+    retryTimer?.fn();
+    expect(hRetry.rendered.at(-1)?.state).toBe("refused");
+    expect(hRetry.rendered.at(-1)?.slots.retryAt).toBeUndefined();
+
+    const blockedFar: Stored = {
+      ...blockedSoon,
+      last: {
+        outcome: "blocked",
+        endedAt: NOW + 2_999_999_000,
+        total: 10,
+        done: 0,
+        clipped: 0,
+        cardTotal: null,
+        boostSkipped: 0,
+        retryAt: NOW + 3_000_000_000,
+        seen: true,
+      },
+    };
+    hRetry.emitStorage(blockedFar);
+    const farTimer = hRetry.timers.at(-1);
+    expect(farTimer?.ms).toBe(2_147_483_647);
+    cRetry.dispose();
+    expect(farTimer?.cancelled).toBe(true);
+  });
+
+  it("stays on done when worker hello reply races behind a live settle write", async () => {
+    const sim = new FakeChrome();
+    sim.kroger.coupons = [];
+    const settleGate = createGate<void>();
+    const rendered: PopupView[] = [];
+    let onChanged: ((raw: unknown) => void) | null = null;
+    const origMapSet = sim.storage.set.bind(sim.storage);
+    sim.storage.set = (key, value) => {
+      const res = origMapSet(key, value);
+      if (key === STORAGE_KEY) {
+        onChanged?.(value);
+      }
+      return res;
+    };
+
+    expect(await sim.sendMessage({ type: "clip", windowId: WIN }, POPUP_URL)).toEqual({
+      started: true,
+    });
+    sim.faults.storageSetGate = settleGate.promise;
+    await sim.flushMicrotasks();
+
+    const controller = createPopupController({
+      now: () => sim.now,
+      version: "1.0.0",
+      isOnline: () => true,
+      hasHostAccess: async () => true,
+      requestHostAccess: async () => true,
+      readStored: async () => sim.storage.get(STORAGE_KEY),
+      getWindowId: async () => WIN,
+      sendMessage: (message) => sim.sendMessage(message, POPUP_URL),
+      onStorageChanged: (listener) => {
+        onChanged = listener;
+        return () => {
+          onChanged = null;
+        };
+      },
+      scheduleTimeout: () => () => undefined,
+      render: (shown) => {
+        rendered.push(shown);
+      },
+      focusStart: () => undefined,
+    });
+
+    const initPromise = controller.init();
+    await sim.flushMicrotasks();
+    sim.faults.storageSetGate = null;
+    settleGate.resolve();
+    await sim.advance(400);
+    await initPromise;
+    expect(rendered.at(-1)?.state).toBe("nothing-new");
+    controller.dispose();
   });
 });

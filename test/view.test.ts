@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { type DefaultTreeAdapterTypes, parse as parseHtml } from "parse5";
 import { describe, expect, it } from "vitest";
+import { at } from "../src/shape.ts";
 import {
   OUTCOMES,
   type Outcome,
@@ -11,6 +12,7 @@ import {
 } from "../src/state.ts";
 import {
   type LiveChecks,
+  type PopupView,
   UPDATE_BASE_URL,
   type ViewSlots,
   type ViewStateName,
@@ -93,6 +95,7 @@ const makeResult = (overrides: ResultOverrides = {}): Result => {
 };
 
 interface TemplateInfo {
+  readonly content: DefaultTreeAdapterTypes.DocumentFragment;
   readonly slots: Set<string>;
   readonly ifs: Set<string>;
   readonly unlessKeys: Set<string>;
@@ -161,6 +164,7 @@ const collectTemplates = (): Map<string, TemplateInfo> => {
       const id = node.attrs.find((a) => a.name === "id")?.value;
       if (id?.startsWith("state-") === true) {
         const info: TemplateInfo = {
+          content: node.content,
           slots: new Set(),
           ifs: new Set(),
           unlessKeys: new Set(),
@@ -207,13 +211,52 @@ const assertTemplatesClean = (templates: Map<string, TemplateInfo>) => {
   }
 };
 
+const attrOf = (node: DefaultTreeAdapterTypes.Node, name: string): string | undefined =>
+  "attrs" in node ? node.attrs.find((attr) => attr.name === name)?.value : undefined;
+
+const assertVisibleBindings = (node: DefaultTreeAdapterTypes.Node, shown: PopupView) => {
+  const ifKey = attrOf(node, "data-if");
+  if (ifKey !== undefined && typeof at(shown.slots, ifKey) !== "string") {
+    return;
+  }
+  const unlessKey = attrOf(node, "data-unless");
+  if (unlessKey !== undefined && typeof at(shown.slots, unlessKey) === "string") {
+    return;
+  }
+  const slotKey = attrOf(node, "data-slot");
+  if (slotKey !== undefined) {
+    const value = at(shown.slots, slotKey);
+    expect(
+      typeof value === "string" && value.length > 0,
+      `empty visible slot "${slotKey}" in state-${shown.state}`,
+    ).toBe(true);
+  }
+  const hrefKey = attrOf(node, "data-href");
+  if (hrefKey !== undefined) {
+    const value = at(shown.slots, hrefKey);
+    expect(
+      typeof value === "string" && value.startsWith("https://"),
+      `invalid visible href "${hrefKey}" in state-${shown.state}`,
+    ).toBe(true);
+  }
+  if ("childNodes" in node) {
+    for (const child of node.childNodes) {
+      assertVisibleBindings(child, shown);
+    }
+  }
+};
+
 const assertViewClean = (
   stored: Stored,
   live: LiveChecks,
   templates: Map<string, TemplateInfo>,
 ): ViewStateName => {
   const shown = view(stored, live);
-  expect(templates.get(shown.state), `missing template for ${shown.state}`).toBeDefined();
+  const template = templates.get(shown.state);
+  expect(template, `missing template for ${shown.state}`).toBeDefined();
+  if (template !== undefined) {
+    assertVisibleBindings(template.content, shown);
+  }
   if (shown.slots.updateUrl !== undefined) {
     expect(shown.slots.updateUrl).toBe(`${UPDATE_BASE_URL}?have=1.0.0#update`);
   }
@@ -306,7 +349,7 @@ describe("view() model, template matrix, ETA pace, and copy rubric", () => {
     const almost = view(baseStored({ run }), baseLive());
     expect(almost.state).toBe("running");
     expect(almost.slots.eta).toBe("Almost done");
-    expect(almost.slots.announce).toBe("Clipping 100 coupons. Almost done.");
+    expect(almost.slots.announce).toBe("Clipping 100 coupons.");
 
     const fiveSeconds = view(
       baseStored({
@@ -526,16 +569,18 @@ describe("view() model, template matrix, ETA pace, and copy rubric", () => {
     expect(oneDone.slots.boostCoupons).toBeUndefined();
     expect(oneDone.slots.announce).toBe("Done. 1 coupon clipped.");
 
-    const twoDone = view(
+    const bigDone = view(
       baseStored({
-        last: makeResult({ outcome: "done", clipped: 2, cardTotal: 4.5, boostSkipped: 0 }),
+        last: makeResult({ outcome: "done", clipped: 2, cardTotal: 1318.45, boostSkipped: 0 }),
       }),
       baseLive(),
     );
-    expect(twoDone.slots.clippedLabel).toBe("coupons clipped");
-    expect(twoDone.slots.cardTotal).toBe("$4.50");
-    expect(twoDone.slots.announce).toBe(
-      "Done. 2 coupons clipped. Kroger's total for every coupon on your card, old and new, is $4.50.",
+    expect(bigDone.slots.clippedLabel).toBe("coupons clipped");
+    expect(bigDone.slots.cardTotal).toBe("$1,318.45");
+    expect(bigDone.slots.dollars).toBe("1,318");
+    expect(bigDone.slots.cents).toBe("45");
+    expect(bigDone.slots.announce).toBe(
+      "Done. 2 coupons clipped. Kroger's total for every coupon on your card, old and new, is $1,318.45.",
     );
 
     const noAnswer = view(
@@ -559,7 +604,7 @@ describe("view() model, template matrix, ETA pace, and copy rubric", () => {
     expect(already.slots.n).toBe("47");
     expect(already.slots.t).toBe("212");
     expect(already.progress).toEqual({ value: 47, max: 212 });
-    expect(already.slots.announce).toBe("Already clipping. 47 of 212 clipped.");
+    expect(already.slots.announce).toBe("Already clipping.");
 
     const alreadyChecking = view(
       baseStored({ run: makeRun({ progress: null }) }),

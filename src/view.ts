@@ -61,6 +61,17 @@ export interface PopupView {
 let timeFormatter: Intl.DateTimeFormat | null = null;
 let dateFormatter: Intl.DateTimeFormat | null = null;
 let dayFormatter: Intl.DateTimeFormat | null = null;
+let moneyFormatter: Intl.NumberFormat | null = null;
+
+const getMoneyFormatter = (): Intl.NumberFormat => {
+  moneyFormatter ??= new Intl.NumberFormat("en-US", {
+    style: "currency",
+    currency: "USD",
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+  return moneyFormatter;
+};
 
 const getTimeFormatter = (): Intl.DateTimeFormat => {
   timeFormatter ??= new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" });
@@ -138,11 +149,11 @@ const formatMoney = (
   if (amount === null) {
     return {};
   }
-  const fixed = amount.toFixed(2);
-  const dot = fixed.indexOf(".");
-  const dollars = fixed.slice(0, dot);
-  const cents = fixed.slice(dot + 1);
-  return { cardTotal: `$${fixed}`, dollars, cents };
+  const formatted = getMoneyFormatter().format(amount);
+  const dot = formatted.indexOf(".");
+  const dollars = formatted.slice(1, dot);
+  const cents = formatted.slice(dot + 1);
+  return { cardTotal: formatted, dollars, cents };
 };
 
 const formatEta = (run: Run, progress: Progress, now: number): string | undefined => {
@@ -200,9 +211,7 @@ const runView = (run: Run, live: LiveChecks): PopupView => {
   if (progress !== null && progress.total > 0) {
     const eta = formatEta(run, progress, live.now);
     const state = live.joined ? "already" : "running";
-    const announce = live.joined
-      ? `Already clipping. ${String(progress.clipped)} of ${String(progress.total)} clipped.`
-      : `Clipping ${String(progress.total)} coupons.${eta === undefined ? "" : ` ${eta}.`}`;
+    const announce = live.joined ? "Already clipping." : `Clipping ${couponsText(progress.total)}.`;
     return {
       state,
       slots: {
@@ -403,11 +412,17 @@ export const view = (state: Stored, live: LiveChecks): PopupView => {
     return runView(state.run, live);
   }
   if (live.starting === true) {
-    return {
-      state: "checking",
-      slots: { announce: "Checking your coupons." },
-      progress: null,
-    };
+    return live.stopping === true
+      ? {
+          state: "stopping",
+          slots: { announce: "Stopping. No coupons have been clipped yet." },
+          progress: null,
+        }
+      : {
+          state: "checking",
+          slots: { announce: "Checking your coupons." },
+          progress: null,
+        };
   }
   if (!live.online) {
     return { state: "offline", slots: { announce: "You're offline." }, progress: null };

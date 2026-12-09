@@ -127,9 +127,10 @@ describe("pngComments", () => {
       pngChunk("tEXt", Buffer.from("Comment\0hello")),
       pngChunk("zTXt", Buffer.from("Note\0x")),
       pngChunk("iTXt", Buffer.from("Author\0x")),
+      pngChunk("eXIf", Buffer.from("Exif\0\0")),
       pngChunk("IEND", new Uint8Array()),
     ]);
-    expect(pngComments(withText)).toBe(3);
+    expect(pngComments(withText)).toBe(4);
   });
 
   it("rejects malformed PNG signatures, truncated chunks, missing IEND, and trailing bytes", () => {

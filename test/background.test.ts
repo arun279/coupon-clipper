@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ALARM_NAME, STORAGE_KEY } from "../src/worker.ts";
+import { STORAGE_KEY } from "../src/state.ts";
+import { ALARM_NAME } from "../src/worker.ts";
 
 const POPUP_URL = "chrome-extension://test-id/popup.html";
 
@@ -59,9 +60,6 @@ describe("background.ts MV3 service worker wiring", () => {
         local: {
           setAccessLevel: async (arg: unknown) => {
             accessArgs.push(arg);
-            if (accessArgs.length === 1) {
-              throw new Error("transient access level error");
-            }
           },
           get: async (key: string) => (stored.has(key) ? { [key]: stored.get(key) } : {}),
           set: async (items: Record<string, unknown>) => {
@@ -130,17 +128,14 @@ describe("background.ts MV3 service worker wiring", () => {
     await import("../src/background.ts");
     await flush();
 
-    expect(accessArgs).toEqual([{ accessLevel: "TRUSTED_CONTEXTS" }]);
+    expect(accessArgs).toEqual([]);
     expect(onInstalled).toBeDefined();
     expect(onAlarm).toBeDefined();
     expect(onMessage).toBeDefined();
 
     onInstalled?.();
     await flush();
-    expect(accessArgs).toEqual([
-      { accessLevel: "TRUSTED_CONTEXTS" },
-      { accessLevel: "TRUSTED_CONTEXTS" },
-    ]);
+    expect(accessArgs).toEqual([{ accessLevel: "TRUSTED_CONTEXTS" }]);
     expect(alarmsCreated).toBe(1);
     expect(alarmsCleared).toBe(1);
 

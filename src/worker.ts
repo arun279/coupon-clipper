@@ -23,7 +23,6 @@ import { deadRunOutcome } from "./verdicts.ts";
 
 export const ALARM_NAME = "coupon-clipper";
 export const MIN_ALARM_SPACING_MS = 25_000;
-export { STORAGE_KEY };
 
 export interface WorkerTab {
   readonly id?: number | undefined;

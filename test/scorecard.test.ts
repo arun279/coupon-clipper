@@ -7,6 +7,7 @@ import {
   floorPct,
   formatScorecard,
   measureSerializedBytes,
+  mergeMetricFloors,
   parseBundleSummary,
   parseMetricFloor,
   summarizeBundle,
@@ -342,6 +343,26 @@ describe("scorecard CLI scripts", () => {
     } finally {
       rmSync(scratch, { recursive: true, force: true });
     }
+  });
+
+  it("merges shard metric floors and rejects missing or mismatched file counts", () => {
+    expect(mergeMetricFloors([], 0)).toBeUndefined();
+    expect(
+      mergeMetricFloors([{ files: 9, lowestPct: 93, lowestFile: "src/run.ts" }, undefined], 9),
+    ).toBeUndefined();
+    expect(
+      mergeMetricFloors(
+        [
+          { files: 9, lowestPct: 95, lowestFile: "src/run.ts" },
+          { files: 5, lowestPct: 91.5, lowestFile: "src/popup.ts" },
+          { files: 8, lowestPct: 92, lowestFile: "scripts/zip.ts" },
+        ],
+        22,
+      ),
+    ).toEqual({ files: 22, lowestPct: 91.5, lowestFile: "src/popup.ts" });
+    expect(
+      mergeMetricFloors([{ files: 9, lowestPct: 95, lowestFile: "src/run.ts" }], 22),
+    ).toBeUndefined();
   });
 
   it("emit-metrics.ts writes summary JSON when present and exits cleanly when report is absent", () => {

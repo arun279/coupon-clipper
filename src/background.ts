@@ -4,10 +4,6 @@ import { createWorker } from "./worker.ts";
 
 const popupUrl = chrome.runtime.getURL("popup.html");
 
-void chrome.storage.local
-  .setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" })
-  .catch(() => undefined);
-
 const controller = createWorker({
   popupUrl,
   now: () => Date.now(),
