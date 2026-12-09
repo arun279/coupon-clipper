@@ -1,6 +1,14 @@
+import { globSync, readFileSync } from "node:fs";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import {
+  expectedMutatedFiles,
+  isMutationGroup,
+  MUTATION_GROUP_NAMES,
+  MUTATION_GROUPS,
+} from "../scripts/mutation-groups.ts";
 import { scoreOf } from "../scripts/mutation-score.ts";
+import { at as readProp } from "../src/shape.ts";
 
 const LIMIT = "Hit limit reached (101/100)";
 
@@ -129,5 +137,25 @@ describe("scoreOf", () => {
         );
       }),
     );
+  });
+
+  it("keeps MUTATION_GROUPS disjoint and exactly equal to stryker.config.json mutate files", () => {
+    const config: unknown = JSON.parse(readFileSync("stryker.config.json", "utf8"));
+    const mutate = readProp(config, "mutate");
+    expect(Array.isArray(mutate)).toBe(true);
+    const configured: string[] = [];
+    if (Array.isArray(mutate)) {
+      for (const entry of mutate) {
+        if (typeof entry === "string") {
+          configured.push(...globSync(entry).map((path) => path.replaceAll("\\", "/")));
+        }
+      }
+    }
+    const flat = MUTATION_GROUP_NAMES.flatMap((group) => MUTATION_GROUPS[group]);
+    expect(new Set(flat).size).toBe(flat.length);
+    expect([...expectedMutatedFiles()].sort()).toEqual([...new Set(configured)].sort());
+    expect(isMutationGroup("engine")).toBe(true);
+    expect(isMutationGroup("other")).toBe(false);
+    expect(expectedMutatedFiles("ui").size).toBe(MUTATION_GROUPS.ui.length);
   });
 });

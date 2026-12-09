@@ -9,8 +9,10 @@
     "scripts/comment-counters.ts",
     "scripts/tlc-verdict.ts",
     "scripts/scorecard.ts",
+    "scripts/size-budget.ts",
     "scripts/architecture.ts",
-    "scripts/trace-format.ts"
+    "scripts/trace-format.ts",
+    "scripts/zip.ts"
   ],
   "reporters": ["clear-text", "json"],
   "clearTextReporter": { "reportScoreTable": false },

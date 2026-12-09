@@ -2,12 +2,11 @@ import { WORST_CASE_STATE_LIMIT } from "../../scripts/thresholds.ts";
 import type { TraceStep } from "../../scripts/trace-format.ts";
 import type { Reply, Request } from "../../src/kroger.ts";
 import { type Mark, signinUrl } from "../../src/marks.ts";
-import { parseState, type Stored } from "../../src/state.ts";
+import { parseState, STORAGE_KEY, type Stored } from "../../src/state.ts";
 import type { PageResult, TabId } from "../../src/transport.ts";
 import {
   ALARM_NAME,
   createWorker,
-  STORAGE_KEY,
   type TabRemovedListener,
   type TabUpdatedListener,
   type TraceSnapshot,

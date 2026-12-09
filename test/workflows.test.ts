@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
+import { MUTATION_GROUP_NAMES } from "../scripts/mutation-groups.ts";
 import { MODEL_GROUPS } from "../scripts/tlc-verdict.ts";
 import { at, isObject } from "../src/shape.ts";
 
@@ -24,13 +25,58 @@ const ALLOWED_ACTION_STEP_KEYS = new Set([...ALLOWED_WORKFLOW_STEP_KEYS, "shell"
 
 const ALLOWED_NON_AGGREGATOR_STEP_IFS = new Map<string, string>([
   ["gates:node scripts/emit-metrics.ts coverage", expr("!cancelled()")],
+  ["gates:node scripts/emit-metrics.ts bundle", expr("!cancelled()")],
   ["gates:pnpm fuzz", "github.event_name == 'push'"],
-  ["mutation:node scripts/emit-metrics.ts mutation", expr("!cancelled()")],
+  ...MUTATION_GROUP_NAMES.map((group): readonly [string, string] => [
+    `mutation-${group}:node scripts/emit-metrics.ts mutation`,
+    expr("!cancelled()"),
+  ]),
 ]);
 
 const ALLOWED_NON_AGGREGATOR_STEP_ENVS = new Map<string, Record<string, string>>([
   ["model-shard:pnpm model", { MODEL_GROUP: expr("matrix.group") }],
+  ...MUTATION_GROUP_NAMES.flatMap(
+    (group): ReadonlyArray<readonly [string, Record<string, string>]> => [
+      [`mutation-${group}:node scripts/run-mutation-shard.ts`, { MUTATION_GROUP: group }],
+      [`mutation-${group}:node scripts/check-mutation.ts`, { MUTATION_GROUP: group }],
+    ],
+  ),
 ]);
+
+const NODE_SETUP_STEPS = [
+  {
+    uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+    with: { "persist-credentials": false },
+  },
+  {
+    uses: "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
+    with: { "node-version-file": "package.json", "package-manager-cache": false },
+  },
+];
+
+const EXPECTED_MUTATION_JOB = {
+  "runs-on": "ubuntu-24.04",
+  "timeout-minutes": 5,
+  needs: MUTATION_GROUP_NAMES.map((group) => `mutation-${group}`),
+  if: expr("always()"),
+  outputs: { mutation: expr("steps.merge.outputs.summary") },
+  permissions: { contents: "read" },
+  steps: [
+    ...NODE_SETUP_STEPS,
+    {
+      id: "merge",
+      env: {
+        ENGINE_RESULT: expr("needs.mutation-engine.result"),
+        UI_RESULT: expr("needs.mutation-ui.result"),
+        SCRIPTS_RESULT: expr("needs.mutation-scripts.result"),
+        ENGINE_JSON: expr("needs.mutation-engine.outputs.mutation"),
+        UI_JSON: expr("needs.mutation-ui.outputs.mutation"),
+        SCRIPTS_JSON: expr("needs.mutation-scripts.outputs.mutation"),
+      },
+      run: "node scripts/emit-metrics.ts mutation-merge",
+    },
+  ],
+};
 
 const EXPECTED_MODEL_SHARD_STRATEGY = {
   "fail-fast": false,
@@ -58,14 +104,7 @@ const EXPECTED_SCORECARD_JOB = {
   if: expr("!cancelled() && github.event_name == 'pull_request'"),
   permissions: { contents: "read", "pull-requests": "write" },
   steps: [
-    {
-      uses: "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
-      with: { "persist-credentials": false },
-    },
-    {
-      uses: "actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1",
-      with: { "node-version-file": "package.json", "package-manager-cache": false },
-    },
+    ...NODE_SETUP_STEPS,
     {
       id: "render",
       env: {
@@ -75,6 +114,7 @@ const EXPECTED_SCORECARD_JOB = {
         SECURITY_RESULT: expr("needs.security.result"),
         MODEL_RESULT: expr("needs.model.result"),
         COVERAGE_JSON: expr("needs.gates.outputs.coverage"),
+        BUNDLE_JSON: expr("needs.gates.outputs.bundle"),
         MUTATION_JSON: expr("needs.mutation.outputs.mutation"),
         OUTPUT_FILE: `${expr("runner.temp")}/scorecard.md`,
       },
@@ -183,8 +223,9 @@ describe("workflow steps", () => {
       .filter(([name, job]) => assertWorkflowJob(name, job))
       .map(([name]) => name);
 
-    expect(gatedNames.sort()).toEqual(["model", "scorecard"]);
+    expect(gatedNames.sort()).toEqual(["model", "mutation", "scorecard"]);
     expect(jobs.model).toEqual(EXPECTED_MODEL_JOB);
+    expect(jobs.mutation).toEqual(EXPECTED_MUTATION_JOB);
     expect(jobs.scorecard).toEqual(EXPECTED_SCORECARD_JOB);
 
     const action: unknown = parse(readFileSync(".github/actions/setup/action.yml", "utf8"));

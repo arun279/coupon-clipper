@@ -2,6 +2,8 @@ import { LONGEST_WAIT_MS } from "./kroger.ts";
 import { isMark, type Mark } from "./marks.ts";
 import { at, isAmount, isObject, isWhole } from "./shape.ts";
 
+export const STORAGE_KEY = "state";
+
 export const OUTCOMES = [
   "done",
   "nothingToClip",

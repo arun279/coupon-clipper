@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Coupon Clipper for Kroger",
+  "short_name": "Coupon Clipper",
+  "version": "1.0.0",
+  "description": "Clips all eligible Kroger digital coupons to your card on demand.",
+  "minimum_chrome_version": "150",
+  "incognito": "not_allowed",
+  "permissions": ["alarms", "scripting", "storage"],
+  "host_permissions": ["https://www.kroger.com/*"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Coupon Clipper",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
+}

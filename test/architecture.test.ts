@@ -34,10 +34,20 @@ describe("architecture boundary gate", () => {
       "src/verdicts.ts->src/kroger.ts,src/state.ts,src/transport.ts",
       "src/run.ts->src/kroger.ts,src/marks.ts,src/messages.ts,src/state.ts,src/transport.ts,src/verdicts.ts",
       "src/worker.ts->src/marks.ts,src/messages.ts,src/run.ts,src/shape.ts,src/state.ts,src/transport.ts,src/verdicts.ts",
+      "src/view.ts->src/state.ts",
+      "src/popup.ts->src/messages.ts,src/shape.ts,src/state.ts,src/view.ts",
+      "src/popup-render.ts->src/shape.ts,src/view.ts",
+      "src/background.ts->src/marks.ts,src/messages.ts,src/worker.ts",
+      "src/popup-page.ts->src/messages.ts,src/popup-render.ts,src/popup.ts,src/shape.ts,src/state.ts",
     ]);
-    expect([...policy.chromeAllowed]).toEqual([]);
+    expect([...policy.chromeAllowed]).toEqual(["src/background.ts", "src/popup-page.ts"]);
     expect([...policy.fetchAllowed]).toEqual(["src/transport.ts"]);
-    expect([...policy.clockAllowed]).toEqual(["src/transport.ts"]);
+    expect([...policy.clockAllowed]).toEqual([
+      "src/transport.ts",
+      "src/background.ts",
+      "src/popup-page.ts",
+    ]);
+    expect([...(policy.domAllowed ?? [])]).toEqual(["src/popup-page.ts"]);
     expect(sources.size).toBe(Object.keys(policy.deps).length);
     if (process.env.STRYKER_MUTATOR_WORKER === undefined) {
       expect(validateArchitecture(sources)).toEqual([]);
@@ -49,11 +59,11 @@ describe("architecture boundary gate", () => {
         '  new Error("e"), new Map(), new Promise(() => undefined), new RegExp("a"), new Set(),',
         '  new TextDecoder(), new URL("https://x"), new URLSearchParams(),',
         "  x instanceof Error, x instanceof Map, x instanceof RegExp, x instanceof Set, x instanceof URL,",
-        '  Array.isArray(x), Date.parse("2026-01-01"), JSON.parse("{}"), JSON.stringify({}),',
+        '  Array.isArray(x), Date.parse("2026-01-01"), new Intl.DateTimeFormat(), new Intl.NumberFormat(), JSON.parse("{}"), JSON.stringify({}),',
         "  Math.abs(1), Math.ceil(1), Math.floor(1), Math.max(1, 2), Math.min(1, 2), Math.round(1), Math.trunc(1),",
         '  Number.NaN, Number.isFinite(1), Number.isInteger(1), Number.isNaN(1), Number.isSafeInteger(1), Number.parseFloat("1"), Number.parseInt("1", 10),',
         '  Object.entries({}), Object.fromEntries([]), Object.hasOwn({}, "a"), Object.is(1, 1), Object.keys({}), Object.values({}),',
-        "  Promise.all([]), Promise.allSettled([]), Promise.race([]), Promise.reject(1), Promise.resolve(1),",
+        "  Promise.all([]), Promise.allSettled([]), Promise.race([]), Promise.reject(1), Promise.resolve(1), Promise.withResolvers(),",
         '  URL.parse("https://x"),',
         "];",
       ].join("\n");
@@ -472,13 +482,14 @@ describe("architecture boundary gate", () => {
       chromeAllowed: new Set(["src/a.ts"]),
       fetchAllowed: new Set(["src/a.ts"]),
       clockAllowed: new Set(["src/a.ts"]),
+      domAllowed: new Set(["src/a.ts"]),
     };
     expect(
       validateArchitecture(
         new Map([
           [
             "src/a.ts",
-            'export const x = (e: unknown, cb: () => void) => [chrome.storage, fetch("u"), AbortSignal.timeout(1), location.href, location.origin, e instanceof DOMException, setTimeout(cb, 1), clearTimeout(1), Date.now(), new Date()];',
+            'export const x = (e: unknown, cb: () => void) => [chrome.storage, navigator.onLine, performance.now(), crypto.randomUUID(), document.getElementById("view"), document.activeElement, window.addEventListener("pagehide", cb), e instanceof Node, e instanceof Element, e instanceof HTMLElement, e instanceof HTMLTemplateElement, new Intl.DateTimeFormat("en-US"), fetch("u"), AbortSignal.timeout(1), location.href, location.origin, e instanceof DOMException, setTimeout(cb, 1), clearTimeout(1), Date.now(), new Date()];',
           ],
         ]),
         allowedPolicy,
@@ -489,7 +500,7 @@ describe("architecture boundary gate", () => {
         new Map([
           [
             "src/a.ts",
-            'location.href = "x"; export const y = (e: unknown) => [chrome, chrome["storage"], DOMException, AbortSignal.abort(), Date(), Date.UTC(2026), location.pathname, foo.href, foo.timeout, foo.now, new WebSocket("x"), e instanceof WebSocket];',
+            'location.href = "x"; export const y = (e: unknown) => [chrome, chrome["storage"], navigator.userAgent, performance.mark("x"), crypto.subtle, document.cookie, window.eval, DOMException, AbortSignal.abort(), Date(), Date.UTC(2026), location.pathname, foo.href, foo.timeout, foo.now, new WebSocket("x"), e instanceof WebSocket];',
           ],
         ]),
         allowedPolicy,
@@ -502,10 +513,15 @@ describe("architecture boundary gate", () => {
       'src/a.ts: forbidden global "Date.UTC"',
       'src/a.ts: forbidden global "WebSocket"',
       'src/a.ts: forbidden global "chrome"',
+      'src/a.ts: forbidden global "crypto.subtle"',
+      'src/a.ts: forbidden global "document.cookie"',
       'src/a.ts: forbidden global "foo.href"',
       'src/a.ts: forbidden global "foo.now"',
       'src/a.ts: forbidden global "foo.timeout"',
       'src/a.ts: forbidden global "location.pathname"',
+      'src/a.ts: forbidden global "navigator.userAgent"',
+      'src/a.ts: forbidden global "performance.mark"',
+      'src/a.ts: forbidden global "window.eval"',
       'src/a.ts: mutating global "location.href" is forbidden',
     ]);
 

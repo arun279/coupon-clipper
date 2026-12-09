@@ -8,6 +8,7 @@ export interface BoundaryPolicy {
   readonly chromeAllowed: ReadonlySet<string>;
   readonly fetchAllowed: ReadonlySet<string>;
   readonly clockAllowed: ReadonlySet<string>;
+  readonly domAllowed?: ReadonlySet<string>;
 }
 
 export const defaultPolicy = (): BoundaryPolicy => ({
@@ -36,10 +37,22 @@ export const defaultPolicy = (): BoundaryPolicy => ({
       "src/transport.ts",
       "src/verdicts.ts",
     ],
+    "src/view.ts": ["src/state.ts"],
+    "src/popup.ts": ["src/messages.ts", "src/shape.ts", "src/state.ts", "src/view.ts"],
+    "src/popup-render.ts": ["src/shape.ts", "src/view.ts"],
+    "src/background.ts": ["src/marks.ts", "src/messages.ts", "src/worker.ts"],
+    "src/popup-page.ts": [
+      "src/messages.ts",
+      "src/popup-render.ts",
+      "src/popup.ts",
+      "src/shape.ts",
+      "src/state.ts",
+    ],
   },
-  chromeAllowed: new Set(),
+  chromeAllowed: new Set(["src/background.ts", "src/popup-page.ts"]),
   fetchAllowed: new Set(["src/transport.ts"]),
-  clockAllowed: new Set(["src/transport.ts"]),
+  clockAllowed: new Set(["src/transport.ts", "src/background.ts", "src/popup-page.ts"]),
+  domAllowed: new Set(["src/popup-page.ts"]),
 });
 
 const bareValueGlobals = (): ReadonlySet<string> => new Set(["Infinity", "NaN", "undefined"]);
@@ -56,6 +69,7 @@ const pureMembers = (): ReadonlyMap<string, ReadonlySet<string>> =>
   new Map([
     ["Array", new Set(["isArray"])],
     ["Date", new Set(["parse"])],
+    ["Intl", new Set(["DateTimeFormat", "NumberFormat"])],
     ["JSON", new Set(["parse", "stringify"])],
     ["Math", new Set(["abs", "ceil", "floor", "max", "min", "round", "trunc"])],
     [
@@ -63,7 +77,7 @@ const pureMembers = (): ReadonlyMap<string, ReadonlySet<string>> =>
       new Set(["NaN", "isFinite", "isInteger", "isNaN", "isSafeInteger", "parseFloat", "parseInt"]),
     ],
     ["Object", new Set(["entries", "fromEntries", "hasOwn", "is", "keys", "values"])],
-    ["Promise", new Set(["all", "allSettled", "race", "reject", "resolve"])],
+    ["Promise", new Set(["all", "allSettled", "race", "reject", "resolve", "withResolvers"])],
     ["URL", new Set(["parse"])],
   ]);
 
@@ -634,11 +648,27 @@ export const findDependencyCycles = (
   return cycles;
 };
 
+const domInstanceof = (): ReadonlySet<string> =>
+  new Set(["Element", "HTMLElement", "HTMLTemplateElement", "Node"]);
+
+const isAllowedChromeMember = (name: string, member: string): boolean =>
+  name === "chrome" ||
+  (name === "navigator" && member === "onLine") ||
+  (name === "performance" && member === "now") ||
+  (name === "crypto" && member === "randomUUID");
+
+const isAllowedDomMember = (name: string, member: string): boolean =>
+  (name === "document" && (member === "getElementById" || member === "activeElement")) ||
+  (name === "window" && member === "addEventListener");
+
 const isAllowedMemberUse = (use: GlobalUse, path: string, policy: BoundaryPolicy): boolean => {
   if (use.member === null) {
     return false;
   }
-  if (use.name === "chrome" && policy.chromeAllowed.has(path)) {
+  if (policy.chromeAllowed.has(path) && isAllowedChromeMember(use.name, use.member)) {
+    return true;
+  }
+  if (policy.domAllowed?.has(path) === true && isAllowedDomMember(use.name, use.member)) {
     return true;
   }
   if (use.name === "Date" && use.member === "now" && policy.clockAllowed.has(path)) {
@@ -677,7 +707,8 @@ const isAllowedGlobalUse = (use: GlobalUse, path: string, policy: BoundaryPolicy
   if (use.kind === "instanceof") {
     return (
       pureInstanceof().has(use.name) ||
-      (policy.fetchAllowed.has(path) && use.name === "DOMException")
+      (policy.fetchAllowed.has(path) && use.name === "DOMException") ||
+      (policy.domAllowed?.has(path) === true && domInstanceof().has(use.name))
     );
   }
   return isAllowedMemberUse(use, path, policy);
