@@ -35,7 +35,7 @@ export interface ExtensionSession {
   readonly openPopup: () => Promise<Page>;
   readonly readSnapshot: (popup: Page) => Promise<ExtensionSnapshot>;
   readonly webTabUrls: () => Promise<string[]>;
-  readonly workerTargetId: () => Promise<string>;
+  readonly workerOrigin: () => Promise<number>;
   readonly stopServiceWorker: () => Promise<void>;
   readonly measureWorkerHeap: () => Promise<number>;
   readonly measurePageHeap: (page: Page) => Promise<number>;
@@ -296,10 +296,7 @@ const findExtensionTargetId = async (cdp: CDPSession, extensionId: string): Prom
 };
 
 const isWebUrl = (url: string): boolean =>
-  url !== "" &&
-  url !== "about:blank" &&
-  !url.startsWith("chrome-extension://") &&
-  !url.startsWith("chrome://");
+  !url.startsWith("chrome-extension://") && !url.startsWith("chrome://");
 
 const watchWorkerErrors = async (
   rawCdp: RawCdpClient,
@@ -365,7 +362,7 @@ const watchWorkerErrors = async (
 const runWorkerCommands = async (
   rawCdp: RawCdpClient,
   targetId: string,
-  commands: readonly string[],
+  commands: ReadonlyArray<readonly [string, Record<string, unknown>?]>,
 ): Promise<unknown> => {
   const attached = await rawCdp.send("Target.attachToTarget", { targetId, flatten: true });
   const sessionId = at(attached, "sessionId");
@@ -374,8 +371,8 @@ const runWorkerCommands = async (
   }
   try {
     let lastResult: unknown;
-    for (const method of commands) {
-      lastResult = await rawCdp.send(method, {}, sessionId);
+    for (const [method, params] of commands) {
+      lastResult = await rawCdp.send(method, params ?? {}, sessionId);
     }
     return lastResult;
   } finally {
@@ -403,7 +400,8 @@ const buildLaunchArgs = (userDataDir: string): string[] => {
 };
 
 const launchExtension = async (
-  initialScenario: Partial<KrogerScenario> = {},
+  initialScenario: Partial<KrogerScenario>,
+  registerClose: (fn: () => Promise<void>) => void,
 ): Promise<ExtensionSession> => {
   if (!existsSync(join(DIST_DIR, "manifest.json"))) {
     throw new Error("dist/manifest.json missing; run pnpm build before browser tests");
@@ -441,6 +439,8 @@ const launchExtension = async (
     }
     rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   };
+
+  registerClose(close);
 
   try {
     const wsUrl = await readWsEndpoint(proc);
@@ -504,7 +504,17 @@ const launchExtension = async (
         .sort();
     };
 
-    const workerTargetId = () => findExtensionTargetId(activeCdp, extensionId);
+    const workerOrigin = async (): Promise<number> => {
+      const targetId = await findExtensionTargetId(activeCdp, extensionId);
+      const result = await runWorkerCommands(activeRawCdp, targetId, [
+        ["Runtime.evaluate", { expression: "performance.timeOrigin", returnByValue: true }],
+      ]);
+      const value = at(result, "result", "value");
+      if (typeof value !== "number") {
+        throw new Error("Missing numeric performance.timeOrigin from worker");
+      }
+      return value;
+    };
 
     const stopServiceWorker = async (): Promise<void> => {
       const targetId = await findExtensionTargetId(activeCdp, extensionId);
@@ -526,9 +536,9 @@ const launchExtension = async (
     const measureWorkerHeap = async (): Promise<number> => {
       const targetId = await findExtensionTargetId(activeCdp, extensionId);
       const usage = await runWorkerCommands(activeRawCdp, targetId, [
-        "HeapProfiler.enable",
-        "HeapProfiler.collectGarbage",
-        "Runtime.getHeapUsage",
+        ["HeapProfiler.enable"],
+        ["HeapProfiler.collectGarbage"],
+        ["Runtime.getHeapUsage"],
       ]);
       const used = at(usage, "usedSize");
       if (typeof used !== "number") {
@@ -557,7 +567,7 @@ const launchExtension = async (
       openPopup,
       readSnapshot,
       webTabUrls,
-      workerTargetId,
+      workerOrigin,
       stopServiceWorker,
       measureWorkerHeap,
       measurePageHeap,
@@ -570,17 +580,16 @@ const launchExtension = async (
 };
 
 export const test = base.extend<{ ext: ExtensionFixture }>({
-  ext: async ({ browserName: _unused }, use) => {
-    const sessions: ExtensionSession[] = [];
-    const launch = async (scenario: Partial<KrogerScenario> = {}): Promise<ExtensionSession> => {
-      const session = await launchExtension(scenario);
-      sessions.push(session);
-      return session;
-    };
+  ext: async ({ browserName: _fixtureScope }, use) => {
+    const cleanups: Array<() => Promise<void>> = [];
+    const launch = (scenario: Partial<KrogerScenario> = {}): Promise<ExtensionSession> =>
+      launchExtension(scenario, (fn) => {
+        cleanups.push(fn);
+      });
     try {
       await use({ launch });
     } finally {
-      await Promise.allSettled(sessions.map((s) => s.close()));
+      await Promise.allSettled(cleanups.map((fn) => fn()));
     }
   },
 });

@@ -1,5 +1,6 @@
+import { readContext } from "../../src/kroger.ts";
 import { at } from "../../src/shape.ts";
-import { clipReply, listBody, preferences } from "../replies.ts";
+import { clipReply, json, listBody, preferences } from "../replies.ts";
 
 export interface FakeCoupon {
   readonly id: string;
@@ -51,6 +52,7 @@ export interface FakeKrogerController {
   readonly scenario: KrogerScenario;
   readonly strayHosts: string[];
   readonly clippedCouponIds: string[];
+  readonly lastBlockedAt: () => number | null;
   readonly stats: () => {
     readonly totalRequests: number;
     readonly prefCalls: number;
@@ -139,13 +141,21 @@ const headerValue = (
   return undefined;
 };
 
+const expectedStoreHeaders = (() => {
+  const ctx = readContext(json(200, preferences));
+  if (ctx.kind !== "context") {
+    throw new Error("Recorded preferences fixture did not yield valid store headers");
+  }
+  return ctx.headers;
+})();
+
 const parseClipCouponId = (incoming: IncomingRequest): string | undefined => {
   if (incoming.method !== "POST" || typeof incoming.postData !== "string") {
     return undefined;
   }
   if (
-    headerValue(incoming.headers, "x-laf-object") === undefined ||
-    headerValue(incoming.headers, "x-facility-id") === undefined
+    headerValue(incoming.headers, "x-laf-object") !== expectedStoreHeaders["x-laf-object"] ||
+    headerValue(incoming.headers, "x-facility-id") !== expectedStoreHeaders["x-facility-id"]
   ) {
     return undefined;
   }
@@ -183,6 +193,7 @@ export const createFakeKroger = (initial: Partial<KrogerScenario> = {}): FakeKro
   let peakInFlightClips = 0;
   let clippedThisRun = 0;
   let clipStartedCount = 0;
+  let blockedAt: number | null = null;
 
   const resetRunStats = () => {
     requests.length = 0;
@@ -191,10 +202,12 @@ export const createFakeKroger = (initial: Partial<KrogerScenario> = {}): FakeKro
     peakInFlightClips = 0;
     clippedThisRun = 0;
     clipStartedCount = 0;
+    blockedAt = null;
   };
 
   const clipOutcomeResponse = (couponId: string): FakeHttpResponse => {
     if (scenario.clipStatus === "blocked") {
+      blockedAt = Date.now();
       return jsonResponse(429, { error: "rate_limited" }, scenario.retryAfter);
     }
     if (scenario.clipStatus === "cardFull") {
@@ -316,5 +329,13 @@ export const createFakeKroger = (initial: Partial<KrogerScenario> = {}): FakeKro
     peakInFlightClips,
   });
 
-  return { scenario, strayHosts, clippedCouponIds, stats, resetRunStats, handleRequest };
+  return {
+    scenario,
+    strayHosts,
+    clippedCouponIds,
+    lastBlockedAt: () => blockedAt,
+    stats,
+    resetRunStats,
+    handleRequest,
+  };
 };

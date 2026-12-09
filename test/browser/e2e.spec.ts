@@ -44,6 +44,10 @@ test.describe("built MV3 extension end-to-end flows", () => {
     await expect(popup.locator("h1")).toHaveText("Clip all your Kroger coupons");
     await popup.getByRole("button", { name: "Clip all coupons" }).click();
     await withDeadline(waveFull.promise, 15_000, "waiting for 16 parallel clips");
+    await new Promise((r) => {
+      setTimeout(r, 150);
+    });
+    expect(session.kroger.stats().clipCalls).toBe(16);
     clipGate.resolve();
 
     await expect(popup.locator("h1")).toHaveText("20 coupons clipped", { timeout: 15_000 });
@@ -104,7 +108,7 @@ test.describe("built MV3 extension end-to-end flows", () => {
     const session = await ext.launch({
       coupons: makeCoupons(3),
       clipStatus: "blocked",
-      retryAfter: "2",
+      retryAfter: "3",
     });
     const userKrogerTab = await session.context.newPage();
     await userKrogerTab.goto(USER_KROGER_URL);
@@ -112,7 +116,6 @@ test.describe("built MV3 extension end-to-end flows", () => {
     await oldMarkTab.goto(OLD_MARK_URL);
 
     const popup = await session.openPopup();
-    const beforeClick = Date.now();
     await popup.getByRole("button", { name: "Clip all coupons" }).click();
     await expect(popup.locator("h1")).toHaveText("Kroger paused clipping", { timeout: 10_000 });
 
@@ -121,14 +124,25 @@ test.describe("built MV3 extension end-to-end flows", () => {
 
     const snap = await session.readSnapshot(popup);
     const retryAt = at(snap.rawState, "last", "retryAt");
+    const blockedAt = session.kroger.lastBlockedAt();
     expect(typeof retryAt).toBe("number");
-    if (typeof retryAt === "number") {
-      expect(retryAt).toBeGreaterThanOrEqual(beforeClick + 1_500);
-      expect(retryAt).toBeLessThanOrEqual(beforeClick + 5_000);
+    expect(typeof blockedAt).toBe("number");
+    if (typeof retryAt !== "number" || typeof blockedAt !== "number") {
+      throw new Error("Expected numeric retryAt and blockedAt after HTTP 429");
     }
+    expect(retryAt - blockedAt).toBeGreaterThanOrEqual(2_850);
+    expect(retryAt - blockedAt).toBeLessThanOrEqual(3_500);
 
     await expectCleanIdle(session, popup, 0, [USER_KROGER_URL, OLD_MARK_URL]);
+    const waitBeforeExpiry = retryAt - Date.now() - 500;
+    if (waitBeforeExpiry > 0) {
+      await new Promise((r) => {
+        setTimeout(r, waitBeforeExpiry);
+      });
+    }
+    await expect(retryBtn).toBeDisabled();
     await expect(retryBtn).toBeEnabled({ timeout: 5_000 });
+    expect(Date.now()).toBeGreaterThanOrEqual(retryAt - 50);
   });
 
   test("halts on API drift before clipping, closes signed-out tab, and stops launching queued clips on Stop", async ({

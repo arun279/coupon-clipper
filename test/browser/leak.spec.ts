@@ -20,7 +20,7 @@ test.describe("post-warmup resource leak and heap-growth verification", () => {
     const popup = await session.openPopup();
     await expect(popup.locator("h1")).toHaveText("Clip all your Kroger coupons");
 
-    let initialWorkerTargetId = "";
+    let initialWorkerOrigin = 0;
     let baselineWorkerHeap = 0;
     let baselinePopupHeap = 0;
     let maxStorageBytes = 0;
@@ -45,13 +45,13 @@ test.describe("post-warmup resource leak and heap-growth verification", () => {
       expect(snap.storageBytes).toBeLessThan(WORST_CASE_STATE_LIMIT);
 
       if (i === WARMUP_RUNS) {
-        initialWorkerTargetId = await session.workerTargetId();
+        initialWorkerOrigin = await session.workerOrigin();
         baselineWorkerHeap = await session.measureWorkerHeap();
         baselinePopupHeap = await session.measurePageHeap(popup);
       }
     }
 
-    const finalWorkerTargetId = await session.workerTargetId();
+    const finalWorkerOrigin = await session.workerOrigin();
     const finalWorkerHeap = await session.measureWorkerHeap();
     const finalPopupHeap = await session.measurePageHeap(popup);
     const workerGrowth = finalWorkerHeap - baselineWorkerHeap;
@@ -63,7 +63,7 @@ test.describe("post-warmup resource leak and heap-growth verification", () => {
       JSON.stringify({ maxStorageBytes, workerGrowth, popupGrowth }, null, 2),
     );
 
-    expect(finalWorkerTargetId).toBe(initialWorkerTargetId);
+    expect(finalWorkerOrigin).toBe(initialWorkerOrigin);
     expect(workerGrowth).toBeLessThan(BROWSER_HEAP_GROWTH_LIMIT);
     expect(popupGrowth).toBeLessThan(BROWSER_HEAP_GROWTH_LIMIT);
     expect(session.kroger.strayHosts).toEqual([]);

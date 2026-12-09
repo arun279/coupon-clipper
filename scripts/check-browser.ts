@@ -1,5 +1,10 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { isBrowserSummaryPassing, summarizeBrowser } from "./scorecard.ts";
+
+if (process.argv[2] === "--clean") {
+  rmSync("reports/browser", { recursive: true, force: true });
+  process.exit(0);
+}
 
 const pwPath = "reports/browser/playwright.json";
 const fpPath = "reports/browser/footprint.json";
