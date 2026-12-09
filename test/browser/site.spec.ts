@@ -193,6 +193,9 @@ test.describe("install page accessibility, CSP, interactive flows, and zip downl
       await scanPage(page, "dark", "desktop-chrome");
 
       const cspPage = await desktop.newPage();
+      cspPage.on("pageerror", (err) => {
+        errors.push(`pageerror: ${err.message}`);
+      });
       await cspPage.goto(site.baseUrl);
       const cspResult = await cspPage.evaluate(
         () =>
@@ -234,9 +237,13 @@ test.describe("install page accessibility, CSP, interactive flows, and zip downl
       await expect(phonePage.locator("#phone")).toBeVisible();
       await expect(phonePage.locator("#copy-link")).toBeVisible();
       await expect(phonePage.locator("#share")).toBeHidden();
-      await expect(phonePage.locator("#update-ready")).toBeInViewport();
+      await expect(phonePage.locator("#update-ready")).toBeInViewport({ ratio: 1 });
       await scanPage(phonePage, "light", "mobile-phone");
       await scanPage(phonePage, "dark", "mobile-phone");
+
+      await phonePage.goto(`${site.baseUrl}/?have=1.0.0#update`);
+      await expect(phonePage.locator("#update-none")).toBeInViewport({ ratio: 1 });
+      await expect(phonePage.locator("#update-ready")).toBeHidden();
 
       const sharePage = await mobile.newPage();
       watchPageErrors(sharePage, errors);
@@ -275,13 +282,13 @@ test.describe("install page accessibility, CSP, interactive flows, and zip downl
       watchPageErrors(page, errors);
 
       await page.goto(`${site.baseUrl}/?have=0.9.0#update`);
-      await expect(page.locator("#update-ready")).toBeInViewport();
+      await expect(page.locator("#update-ready")).toBeInViewport({ ratio: 1 });
       await expect(page.locator("#update-none")).toBeHidden();
       await scanPage(page, "light", "desktop-update-ready");
       await scanPage(page, "dark", "desktop-update-ready");
 
       await page.goto(`${site.baseUrl}/?have=1.0.0#update`);
-      await expect(page.locator("#update-none")).toBeInViewport();
+      await expect(page.locator("#update-none")).toBeInViewport({ ratio: 1 });
       await expect(page.locator("#update-ready")).toBeHidden();
 
       await page.goto(`${site.baseUrl}/?have=not-a-version`);

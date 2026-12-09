@@ -158,6 +158,16 @@ afterEach(() => {
 const validPart = fc.integer({ min: 0, max: 65_535 });
 const validTuple = fc.array(validPart, { minLength: 1, maxLength: 4 });
 const formatTuple = (parts: readonly number[]): string => parts.join(".");
+const versionRank = (parts: readonly number[]): bigint =>
+  (BigInt(parts[0] ?? 0) << 48n) |
+  (BigInt(parts[1] ?? 0) << 32n) |
+  (BigInt(parts[2] ?? 0) << 16n) |
+  BigInt(parts[3] ?? 0);
+const expectedOrder = (a: readonly number[], b: readonly number[]): number => {
+  const rankA = versionRank(a);
+  const rankB = versionRank(b);
+  return rankA < rankB ? -1 : rankA > rankB ? 1 : 0;
+};
 
 describe("site version parsing and update notice", () => {
   it("parses valid Chrome manifest versions and rejects invalid strings", () => {
@@ -184,15 +194,22 @@ describe("site version parsing and update notice", () => {
   it("satisfies total ordering and zero-padding properties on arbitrary version tuples", () => {
     fc.assert(
       fc.property(validTuple, validTuple, validTuple, (a, b, c) => {
+        const padded = a.length < 4 ? [...a, 0] : a;
+        const ab = compareVersions(a, b);
+        const oracle = expectedOrder(a, b);
         expect(parseVersion(formatTuple(a))).toEqual(a);
         expect(compareVersions(a, a)).toBe(0);
-        expect(compareVersions(a, b)).toBe(-compareVersions(b, a));
-        expect(compareVersions(a, [...a, 0])).toBe(0);
-        if (compareVersions(a, b) <= 0 && compareVersions(b, c) <= 0) {
+        expect(compareVersions(a, padded)).toBe(0);
+        expect(compareVersions(padded, a)).toBe(0);
+        expect(ab + compareVersions(b, a)).toBe(0);
+        expect(ab).toBe(oracle);
+        if (ab <= 0 && compareVersions(b, c) <= 0) {
           expect(compareVersions(a, c)).toBeLessThanOrEqual(0);
         }
-        const expected = compareVersions(a, b) < 0 ? "update-ready" : ("update-none" as const);
-        expect(resolveUpdateNotice(formatTuple(a), formatTuple(b))).toBe(expected);
+        expect(resolveUpdateNotice(formatTuple(a), formatTuple(b))).toBe(
+          oracle < 0 ? "update-ready" : "update-none",
+        );
+        expect(resolveUpdateNotice(formatTuple(a), formatTuple(padded))).toBe("update-none");
       }),
     );
   });
@@ -302,11 +319,13 @@ describe("site/install.ts browser behavior", () => {
     expect(chrome.chromeRadio instanceof MockInput && chrome.chromeRadio.checked).toBe(true);
 
     vi.resetModules();
+    const nonInputEl = new MockElement();
     const nonInputChrome = await mountInstallPage({
       userAgent: "Mozilla/5.0 (Windows NT 10.0) Chrome/150.0.0.0 Safari/537.36",
-      chromeControl: new MockElement(),
+      chromeControl: nonInputEl,
     });
     expect(nonInputChrome.docRoot.dataset.device).toBeUndefined();
+    expect("checked" in nonInputEl).toBe(false);
 
     vi.resetModules();
     const edge = await mountInstallPage({
