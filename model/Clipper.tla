@@ -109,19 +109,23 @@ WorkerMemoryLost ==
 
 ResetQuiet == [worker EXCEPT !.quietTicks = 0]
 
-WriteOffDeadRun(rescued) ==
-    LET outcome == DeadOutcome(storedRun) IN
+WriteOffWith(outcome, rescued, liveOutcome) ==
     /\ storedRun' = NoStoredRun
     /\ lastOutcome' = outcome
     /\ retryLocked' = (outcome = "blocked")
     /\ sweepMarks' = sweepMarks \cup {"sweep"}
     /\ tabs' = RemarkTabs(tabs, "current", "sweep")
-    /\ audit' = [ClearRunAudit(audit) EXCEPT !.hidRefusal = @ \/ HidesRefusalDead(outcome),
+    /\ audit' = [ClearRunAudit(audit) EXCEPT !.hidRefusal = @ \/ (IF liveOutcome THEN HidesRefusal(outcome) ELSE HidesRefusalDead(outcome)),
                                              !.sawRefusal = FALSE,
                                              !.refusalWriteFailed = FALSE,
                                              !.stopPersisted = FALSE,
-                                             !.blockedCooldown = @ \/ (outcome = "blocked") \/ (audit.sawRefusal /\ ~audit.refusalWriteFailed),
+                                             !.blockedCooldown = @ \/ (outcome = "blocked") \/ (IF liveOutcome THEN audit.sawRefusal ELSE audit.sawRefusal /\ ~audit.refusalWriteFailed),
                                              !.rescuedHealthy = @ \/ rescued]
+
+WriteOffDeadRun(rescued) == WriteOffWith(DeadOutcome(storedRun), rescued, FALSE)
+
+PendingSettleOutcome ==
+    IF worker.pendingOutcome # "none" THEN worker.pendingOutcome ELSE DeadOutcome(storedRun)
 
 -----------------------------------------------------------------------------
 
@@ -129,10 +133,13 @@ WakeWorker ==
     /\ ~worker.up /\ browser = "open" /\ extension = "on"
     /\ alarmTick \/ inbox.hello \/ inbox.clip > 0 \/ inbox.stop \/ installWake
     /\ worker' = [IdleWorker EXCEPT !.up = TRUE, !.reconcilePhase = "get"]
-    /\ alarmArmed' = IF installWake THEN TRUE ELSE alarmArmed
     /\ installWake' = FALSE
+    /\ \/ /\ alarmArmed' = IF installWake THEN TRUE ELSE alarmArmed
+          /\ UNCHANGED faults
+       \/ /\ installWake /\ "StorageFail" \notin DisabledScenarios /\ SpendFault
+          /\ UNCHANGED alarmArmed
     /\ UNCHANGED <<worldVars, tabVars, storedRun, lastOutcome, sweepMarks, resweepMarks,
-                   driver, popup, inbox, alarmTick, otherPresses, metaVars>>
+                   driver, popup, inbox, alarmTick, otherPresses, kills, stopPressed, audit>>
 
 ReconcileGet ==
     /\ WorkerUp /\ worker.reconcilePhase = "get"
@@ -194,9 +201,9 @@ OnAlarm ==
     /\ WorkerReady /\ alarmTick /\ worker.alarmPhase = "none"
     /\ alarmTick' = FALSE
     /\ IF worker.pendingSettle
-       THEN \/ /\ WriteOffDeadRun(FALSE)
+       THEN \/ /\ WriteOffWith(PendingSettleOutcome, FALSE, worker.pendingOutcome # "none")
                /\ popup' = IF popup = "running" THEN "open" ELSE popup
-               /\ worker' = [worker EXCEPT !.pendingSettle = FALSE, !.alarmPhase = "rescueQuery", !.quietTicks = 0]
+               /\ worker' = [worker EXCEPT !.pendingSettle = FALSE, !.pendingOutcome = "none", !.alarmPhase = "rescueQuery", !.quietTicks = 0]
                /\ UNCHANGED <<stepAlarms, alarmArmed, driver, faults>>
             \/ /\ "StorageFail" \notin DisabledScenarios /\ SpendFault
                /\ UNCHANGED <<retryLocked, stepAlarms, tabs, storedRun, lastOutcome, sweepMarks,
@@ -304,15 +311,20 @@ HandleHello ==
     /\ WorkerReady /\ inbox.hello
     /\ inbox' = [inbox EXCEPT !.hello = FALSE]
     /\ IF worker.pendingSettle /\ storedRun.active
-       THEN /\ WriteOffDeadRun(FALSE)
-            /\ worker' = [worker EXCEPT !.pendingSettle = FALSE,
-                                        !.alarmPhase = IF worker.alarmPhase = "none" THEN "rescueQuery" ELSE worker.alarmPhase,
-                                        !.quietTicks = 0]
-            /\ popup' = IF popup \in {"hello", "running"} THEN "open" ELSE popup
-            /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
-                           tabIdsReset, stepAlarms, inFlightTab, inFlightSent, clipReplies,
-                           resweepMarks, alarmArmed, driver, alarmTick, installWake, otherPresses,
-                           kills, faults, stopPressed>>
+       THEN \/ /\ WriteOffWith(PendingSettleOutcome, FALSE, worker.pendingOutcome # "none")
+               /\ worker' = [worker EXCEPT !.pendingSettle = FALSE,
+                                           !.pendingOutcome = "none",
+                                           !.alarmPhase = IF worker.alarmPhase = "none" THEN "rescueQuery" ELSE worker.alarmPhase,
+                                           !.quietTicks = 0]
+               /\ popup' = IF popup \in {"hello", "running"} THEN "open" ELSE popup
+               /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
+                              tabIdsReset, stepAlarms, inFlightTab, inFlightSent, clipReplies,
+                              resweepMarks, alarmArmed, driver, alarmTick, installWake, otherPresses,
+                              kills, faults, stopPressed>>
+            \/ /\ "StorageFail" \notin DisabledScenarios /\ SpendFault
+               /\ popup' = IF popup = "hello" THEN "noAnswer" ELSE popup
+               /\ UNCHANGED <<worldVars, tabVars, storageVars, worker, driver,
+                              alarmTick, installWake, otherPresses, kills, stopPressed, audit>>
        ELSE /\ popup' = IF popup = "hello" THEN (IF storedRun.active THEN "running" ELSE "open") ELSE popup
             /\ UNCHANGED <<worldVars, tabVars, storageVars, worker, driver,
                            alarmTick, installWake, otherPresses, metaVars>>
@@ -372,9 +384,7 @@ DecideOutcome(outcome, nextDriver) ==
                                     !.outcome = outcome,
                                     !.tab = nextDriver.tab,
                                     !.signInCount = nextDriver.signInCount]
-    /\ storedRun' = IF outcome = "blocked" /\ storedRun.active
-                    THEN [storedRun EXCEPT !.outcome = "blocked"]
-                    ELSE storedRun
+    /\ UNCHANGED storedRun
 
 DecideBlocked(nextDriver) ==
     /\ driver' = [IdleDriver EXCEPT !.phase = "decide",
@@ -565,6 +575,28 @@ DriverLaunchClip ==
                    tabIdsReset, retryLocked, tabs, clipReplies, storageVars, eventVars,
                    kills, stopPressed>>
 
+PersistAfterClip(nextDriver, nextAudit) ==
+    IF nextDriver.pendingHalt = "blocked" /\ storedRun.active /\ storedRun.outcome # "blocked"
+    THEN \/ /\ storedRun' = [storedRun EXCEPT !.outcome = "blocked"]
+            /\ driver' = nextDriver
+            /\ audit' = [nextAudit EXCEPT !.refusalWriteFailed = FALSE]
+            /\ UNCHANGED faults
+         \/ /\ "StorageFail" \notin DisabledScenarios /\ SpendFault
+            /\ UNCHANGED storedRun
+            /\ driver' = nextDriver
+            /\ audit' = [nextAudit EXCEPT !.refusalWriteFailed = TRUE]
+    ELSE IF nextDriver.pendingHalt = "none" /\ ~nextDriver.stop
+    THEN \/ /\ driver' = nextDriver
+            /\ audit' = nextAudit
+            /\ UNCHANGED <<storedRun, faults>>
+         \/ /\ "StorageFail" \notin DisabledScenarios /\ SpendFault
+            /\ driver' = [nextDriver EXCEPT !.pendingHalt = "interrupted"]
+            /\ audit' = [nextAudit EXCEPT !.haltSeen = TRUE]
+            /\ UNCHANGED storedRun
+    ELSE /\ driver' = nextDriver
+         /\ audit' = nextAudit
+         /\ UNCHANGED <<storedRun, faults>>
+
 DriverReceiveClip ==
     /\ DriverIn("clip")
     /\ worker' = ResetQuiet /\ stepAlarms' = 0
@@ -574,51 +606,46 @@ DriverReceiveClip ==
              IN /\ clipReplies' = rest
                 /\ inFlightTab' = IF inFlightSent = 0 /\ Len(rest) = 0 THEN 0 ELSE inFlightTab
                 /\ CASE reply \in {"clipped", "alreadyClipped"} ->
-                          /\ UNCHANGED storedRun
-                          /\ \/ /\ driver' = [driver EXCEPT !.cardChanged = TRUE, !.refusedStreak = 0]
-                                /\ audit' = [audit EXCEPT !.refusedSeq = 0]
-                                /\ UNCHANGED faults
-                             \/ /\ "StorageFail" \notin DisabledScenarios /\ driver.pendingHalt = "none" /\ ~driver.stop /\ SpendFault
-                                /\ driver' = [driver EXCEPT !.cardChanged = TRUE, !.refusedStreak = 0, !.pendingHalt = MergeHalt(@, "interrupted")]
-                                /\ audit' = [audit EXCEPT !.refusedSeq = 0, !.haltSeen = TRUE]
+                          PersistAfterClip(
+                            [driver EXCEPT !.cardChanged = TRUE, !.refusedStreak = 0],
+                            [audit EXCEPT !.refusedSeq = 0]
+                          )
                      [] reply = "unavailable" ->
-                          /\ UNCHANGED storedRun
-                          /\ \/ /\ driver' = [driver EXCEPT !.refusedStreak = 0]
-                                /\ audit' = [audit EXCEPT !.refusedSeq = 0]
-                                /\ UNCHANGED faults
-                             \/ /\ "StorageFail" \notin DisabledScenarios /\ driver.pendingHalt = "none" /\ ~driver.stop /\ SpendFault
-                                /\ driver' = [driver EXCEPT !.refusedStreak = 0, !.pendingHalt = MergeHalt(@, "interrupted")]
-                                /\ audit' = [audit EXCEPT !.refusedSeq = 0, !.haltSeen = TRUE]
+                          PersistAfterClip(
+                            [driver EXCEPT !.refusedStreak = 0],
+                            [audit EXCEPT !.refusedSeq = 0]
+                          )
                      [] reply = "refused" ->
                           LET nextStreak == IF driver.refusedStreak < RefuseLimit THEN driver.refusedStreak + 1 ELSE RefuseLimit
                               nextSeq == IF audit.refusedSeq < RefuseLimit THEN audit.refusedSeq + 1 ELSE RefuseLimit
-                          IN /\ UNCHANGED <<storedRun, faults>>
-                             /\ driver' = [driver EXCEPT !.refusedStreak = nextStreak,
-                                                         !.pendingHalt = IF nextStreak = RefuseLimit
-                                                                         THEN MergeHalt(@, "failing")
-                                                                         ELSE @]
-                             /\ audit' = [audit EXCEPT !.refusedSeq = nextSeq,
-                                                       !.haltSeen = @ \/ nextSeq = RefuseLimit]
+                          IN PersistAfterClip(
+                               [driver EXCEPT !.refusedStreak = nextStreak,
+                                              !.pendingHalt = IF nextStreak = RefuseLimit
+                                                              THEN MergeHalt(@, "failing")
+                                                              ELSE @],
+                               [audit EXCEPT !.refusedSeq = nextSeq,
+                                             !.haltSeen = @ \/ nextSeq = RefuseLimit]
+                             )
                      [] reply = "blocked" ->
-                          /\ driver' = [driver EXCEPT !.pendingHalt = MergeHalt(@, "blocked")]
-                          /\ \/ /\ storedRun' = IF storedRun.active THEN [storedRun EXCEPT !.outcome = "blocked"] ELSE storedRun
-                                /\ audit' = [audit EXCEPT !.sawRefusal = TRUE, !.refusalWriteFailed = FALSE, !.haltSeen = TRUE]
-                                /\ UNCHANGED faults
-                             \/ /\ "StorageFail" \notin DisabledScenarios /\ storedRun.active /\ storedRun.outcome # "blocked" /\ SpendFault
-                                /\ UNCHANGED storedRun
-                                /\ audit' = [audit EXCEPT !.sawRefusal = TRUE, !.refusalWriteFailed = TRUE, !.haltSeen = TRUE]
+                          PersistAfterClip(
+                            [driver EXCEPT !.pendingHalt = MergeHalt(@, "blocked")],
+                            [audit EXCEPT !.sawRefusal = TRUE, !.haltSeen = TRUE]
+                          )
                      [] OTHER ->
-                          /\ UNCHANGED <<storedRun, faults>>
-                          /\ driver' = [driver EXCEPT !.pendingHalt = MergeHalt(@, ReplyToOutcome[reply])]
-                          /\ audit' = [audit EXCEPT !.haltSeen = TRUE]
+                          PersistAfterClip(
+                            [driver EXCEPT !.pendingHalt = MergeHalt(@, ReplyToOutcome[reply])],
+                            [audit EXCEPT !.haltSeen = TRUE]
+                          )
           /\ UNCHANGED inFlightSent
        \/ /\ Len(clipReplies) = 0 /\ inFlightSent > 0
           /\ ReadTransport(driver.tab) # "none"
           /\ inFlightSent' = inFlightSent - 1
           /\ inFlightTab' = IF inFlightSent - 1 = 0 THEN 0 ELSE inFlightTab
-          /\ driver' = [driver EXCEPT !.pendingHalt = MergeHalt(@, ReadTransport(driver.tab))]
-          /\ audit' = [audit EXCEPT !.haltSeen = TRUE]
-          /\ UNCHANGED <<clipReplies, storedRun, faults>>
+          /\ PersistAfterClip(
+               [driver EXCEPT !.pendingHalt = MergeHalt(@, ReadTransport(driver.tab))],
+               [audit EXCEPT !.haltSeen = TRUE]
+             )
+          /\ UNCHANGED clipReplies
     /\ UNCHANGED <<browser, extension, online, kroger, session, unclippedLeft, refusedCount,
                    tabIdsReset, retryLocked, tabs, lastOutcome, sweepMarks, resweepMarks,
                    alarmArmed, eventVars, kills, stopPressed>>
@@ -701,7 +728,7 @@ DriverSettle ==
              THEN driver' = [IdleDriver EXCEPT !.phase = "clear"]
              ELSE driver' = IdleDriver
        \/ /\ "StorageFail" \notin DisabledScenarios /\ SpendFault
-          /\ worker' = [ResetQuiet EXCEPT !.pendingSettle = TRUE]
+          /\ worker' = [ResetQuiet EXCEPT !.pendingSettle = TRUE, !.pendingOutcome = driver.outcome]
           /\ driver' = IdleDriver
           /\ audit' = ClearRunAudit(audit)
           /\ UNCHANGED <<retryLocked, tabs, storedRun, lastOutcome, sweepMarks, popup>>
@@ -1099,7 +1126,7 @@ NoAutomaticRun == [][(~DriverLive /\ DriverLive') => inbox.clip > 0]_vars
 NoClipLaunchedAfterStop == [][audit.stopDelivered => inFlightSent' <= inFlightSent]_vars
 
 StopSurvivesKill ==
-    [][(storedRun.active /\ ~storedRun'.active /\ ~DriverHealthy /\ storedRun.outcome = "none" /\ audit.stopPersisted)
+    [][(storedRun.active /\ ~storedRun'.active /\ ~DriverHealthy /\ worker.pendingOutcome = "none" /\ storedRun.outcome = "none" /\ audit.stopPersisted)
        => lastOutcome' = "stopped"]_vars
 
 NoClipLaunchedAfterHalt == [][audit.haltSeen => inFlightSent' <= inFlightSent]_vars

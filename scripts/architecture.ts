@@ -231,7 +231,15 @@ const walkExcept = (node: AstNode, ctx: WalkContext, skip: readonly string[]) =>
 };
 
 const forbiddenMemberNames = (): ReadonlySet<string> =>
-  new Set(["constructor", "__proto__", "prototype"]);
+  new Set([
+    "constructor",
+    "__proto__",
+    "prototype",
+    "__lookupGetter__",
+    "__lookupSetter__",
+    "__defineGetter__",
+    "__defineSetter__",
+  ]);
 
 const keyNameOf = (node: unknown): string | undefined => {
   if (isObject(node) && typeof node.name === "string") {
@@ -379,7 +387,11 @@ const walkTsNode = (node: AstNode, type: string, usage: Usage | undefined, ctx: 
     ctx.violations.push("namespace/module declaration is forbidden");
   } else if (type === "TSEnumDeclaration") {
     ctx.violations.push("enum declaration is forbidden");
-  } else if (type === "TSAbstractPropertyDefinition" || type === "TSAbstractMethodDefinition") {
+  } else if (
+    type === "TSAbstractPropertyDefinition" ||
+    type === "TSAbstractMethodDefinition" ||
+    type === "TSAbstractAccessorProperty"
+  ) {
     walkKeyedMember(node, ctx);
   } else if (ctx.wrappers.has(type)) {
     withWriting(ctx, ctx.writing || isMutatingMember(usage), () => walkNode(node.expression, ctx));

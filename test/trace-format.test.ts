@@ -504,7 +504,7 @@ describe("trace-format", () => {
       "    \\/ \\E t \\in Tabs : SignInLands(t) \\/ SignInLands(t)",
       "    \\/ GoOffline",
       "Next ==",
-      "    \\/ WakeWorker \\/ ReconcileActions \\/ MissingActions \\/ WorldActions \\/ PopupTimeout",
+      "    \\/ WakeWorker \\/ ReconcileActions \\/ WorldActions \\/ PopupTimeout",
       "BaseFairness == WF_vars(WakeWorker)",
     ].join("\n");
     expect(parseNextActions(sampleClipper)).toEqual([
@@ -515,7 +515,25 @@ describe("trace-format", () => {
       "GoOffline",
       "PopupTimeout",
     ]);
-    expect(parseNextActions("NoNextHere == TRUE")).toEqual([]);
+    const invalidNextSpecs = [
+      "NoNextHere == TRUE",
+      "Next == ",
+      "Next == WakeWorker \\/",
+      "Next == WakeWorker \\/ \\/ GoOffline",
+      "Next == MissingActions",
+      "LoopActions == LoopActions\nNext == LoopActions",
+      'Next == WakeWorker \\/ ("X" \\notin DisabledScenarios /\\ SneakyAction)',
+      "Next == \\E t, u \\in Tabs : SneakyAction(t, u)",
+      "Next == SneakyAction(Head(<<1>>))",
+      "Next == (KillWorker /\\ SneakyAction)",
+      "Next == (kills = 0 /\\ Sneaky)",
+      "Next == /\\ WakeWorker /\\ GoOffline",
+      "Next == sneakyAction",
+      "Next == \\E t \\in Tabs /\\ X : Sneaky(t)",
+    ];
+    for (const badSpec of invalidNextSpecs) {
+      expect(parseNextActions(badSpec)).toBeUndefined();
+    }
     expect(EXTERNAL_NEXT_ACTIONS).toEqual([
       "PopupTimeout",
       "ReloadExtension",

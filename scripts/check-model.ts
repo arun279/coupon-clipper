@@ -398,16 +398,30 @@ const checkTraceActionCoverage = (
   const declaredTraceActions = parseDeclaredTraceActions(
     readFileSync("model/TraceClipper.tla", "utf8"),
   );
+  if (nextActions === undefined) {
+    process.stderr.write(
+      "FAIL trace action coverage: failed to parse Next actions from model/Clipper.tla\n",
+    );
+    return false;
+  }
+  const tlcActions = [...totalHits.keys()];
+  const parsedSet = new Set(nextActions);
+  const parserMissed = tlcActions.filter((action) => !parsedSet.has(action));
+  const tlcMissed = nextActions.filter((action) => !totalHits.has(action));
+  if (tlcActions.length === 0 || parserMissed.length > 0 || tlcMissed.length > 0) {
+    process.stderr.write(
+      `FAIL trace action coverage: Next parser and TLC coverage diverged (parserMissed=[${parserMissed.join(", ")}], tlcMissed=[${tlcMissed.join(", ")}])\n`,
+    );
+    return false;
+  }
   const unaccounted = unaccountedNextActions(
-    nextActions,
+    tlcActions,
     declaredTraceActions,
     EXTERNAL_NEXT_ACTIONS,
   );
-  if (nextActions.length === 0 || unaccounted.length > 0) {
+  if (unaccounted.length > 0) {
     process.stderr.write(
-      nextActions.length === 0
-        ? "FAIL trace action coverage: no Next actions parsed from model/Clipper.tla\n"
-        : `FAIL trace action coverage: Clipper.tla Next actions missing from ActionNamed and EXTERNAL_NEXT_ACTIONS: ${unaccounted.join(", ")}\n`,
+      `FAIL trace action coverage: Clipper.tla Next actions missing from ActionNamed and EXTERNAL_NEXT_ACTIONS: ${unaccounted.join(", ")}\n`,
     );
     return false;
   }
@@ -427,7 +441,7 @@ const checkTraceActionCoverage = (
     return false;
   }
   process.stdout.write(
-    `ok   trace action coverage: ${String(declaredTraceActions.length)}/${String(nextActions.length)} Next actions exercised (${String(EXTERNAL_NEXT_ACTIONS.length)} external excluded)\n`,
+    `ok   trace action coverage: ${String(declaredTraceActions.length)}/${String(tlcActions.length)} Next actions exercised (${String(EXTERNAL_NEXT_ACTIONS.length)} external excluded)\n`,
   );
   return true;
 };

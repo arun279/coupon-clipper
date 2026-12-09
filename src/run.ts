@@ -370,6 +370,7 @@ const runClipPool = async (
     clipAt: lastProgressAt,
     progress: toProgress(counters),
   });
+  ports.onProgress();
   if (!startedOk) {
     emit(ports, "DriverLaunchClip");
     return {
@@ -572,10 +573,12 @@ const finalizeRun = async (ports: RunPorts, state: RunContext, result: Result): 
   if (!state.wroteBlockedAhead || result.outcome !== "blocked") {
     await ports.writeRunState({ progress: state.progress, outcome: result });
   }
+  ports.onProgress();
   emit(ports, "DriverDecide");
   let closeFailed = false;
   if (state.tabId !== null && result.outcome !== "tabClosed") {
     closeFailed = !(await ports.closeTab(state.tabId));
+    ports.onProgress();
     emit(ports, "DriverClose");
   }
   if (ports.isAbandoned()) {

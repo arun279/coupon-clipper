@@ -527,6 +527,32 @@ describe("architecture boundary gate", () => {
     );
     expect(upward).toEqual(['src/a.ts: forbidden import "./b.ts"']);
 
+    const annexBAndAbstract = validateArchitecture(
+      new Map([
+        [
+          "src/a.ts",
+          [
+            "export const f = (o: Record<string, unknown>) => [",
+            "  o.__lookupGetter__,",
+            "  o.__lookupSetter__,",
+            "  o.__defineGetter__,",
+            "  o.__defineSetter__,",
+            "];",
+            "export abstract class C { abstract accessor [globalThis]: number; }",
+          ].join("\n"),
+        ],
+        ["src/b.ts", "export const b = 1;"],
+      ]),
+      policy,
+    );
+    expect(annexBAndAbstract).toEqual([
+      "src/a.ts: __lookupGetter__ property access is forbidden",
+      "src/a.ts: __lookupSetter__ property access is forbidden",
+      "src/a.ts: __defineGetter__ property access is forbidden",
+      "src/a.ts: __defineSetter__ property access is forbidden",
+      'src/a.ts: forbidden global "globalThis"',
+    ]);
+
     const missingAndCycle = validateArchitecture(new Map([["src/a.ts", "const = ;"]]), {
       ...policy,
       deps: { "src/a.ts": ["src/b.ts"], "src/b.ts": ["src/a.ts"] },

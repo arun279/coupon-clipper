@@ -330,18 +330,18 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
 
   const runReconcile = async (): Promise<void> => {
     await env.browser.storage.local.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" });
-    let raw: Record<string, unknown>;
     try {
-      raw = await env.browser.storage.local.get(STORAGE_KEY);
+      const raw = await env.browser.storage.local.get(STORAGE_KEY);
+      const parsed = parseState(at(raw, STORAGE_KEY));
+      if (parsed.run !== null || hasAnySweep(parsed)) {
+        await armAlarm();
+      } else {
+        await clearAlarm();
+      }
+      state = parsed;
     } catch (error: unknown) {
       emit("ReconcileGet");
       throw error;
-    }
-    state = parseState(at(raw, STORAGE_KEY));
-    if (state.run !== null || hasAnySweep(state)) {
-      await armAlarm();
-    } else {
-      await clearAlarmIfIdle();
     }
     emit("ReconcileGet");
     if (state.run !== null) {
@@ -380,6 +380,7 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
       return "failed";
     }
     pendingSettle = null;
+    quietTicks = 0;
     onSettled?.();
     await sweepMarks([...state.sweep, ...state.resweep], "Rescue");
     return "settled";
@@ -450,10 +451,11 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
       return failRecord("armFailed");
     }
     emit("HandleClip");
-    emit("DriverArm");
     if (isAbandoned(driver)) {
       return "recordFailed";
     }
+    quietTicks = 0;
+    emit("DriverArm");
     const ok = await mutateState((current) =>
       isAbandoned(driver)
         ? null
@@ -574,6 +576,7 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
       emit("HandleHello");
     });
     if (settled === "failed") {
+      emit("HandleHello");
       return { error: "storage" };
     }
     const snapshot = state;
@@ -614,12 +617,12 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
   const handleStop = async (): Promise<WorkerReply> => {
     const live = activeDriver;
     if (live !== null) {
-      live.stop = true;
       await mutateState((current) =>
         current.run !== null && !current.run.stop
           ? { ...current, run: { ...current.run, stop: true } }
           : null,
       );
+      live.stop = true;
     }
     emit("HandleStop");
     live?.wakeWaiter?.();

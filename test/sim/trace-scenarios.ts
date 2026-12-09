@@ -189,11 +189,16 @@ const runToRemoveGate = async (): Promise<{
   return { sim, release: removeGate.release };
 };
 
-const scenarioPendingSettleRecovery = async (): Promise<NamedTrace> => {
+const startPendingSettle = async (failStorageSets: number): Promise<FakeChrome> => {
   const { sim, release } = await runToRemoveGate();
-  sim.faults.failStorageSets = 2;
+  sim.faults.failStorageSets = failStorageSets;
   release();
   await sim.flushMicrotasks();
+  return sim;
+};
+
+const scenarioPendingSettleRecovery = async (): Promise<NamedTrace> => {
+  const sim = await startPendingSettle(2);
   await sim.advance(30_000);
   sim.faults.failStorageSets = 0;
   sim.recordEvent("PopupClose");
@@ -203,10 +208,7 @@ const scenarioPendingSettleRecovery = async (): Promise<NamedTrace> => {
 };
 
 const scenarioPendingSettleAlarmRescue = async (): Promise<NamedTrace> => {
-  const { sim, release } = await runToRemoveGate();
-  sim.faults.failStorageSets = 1;
-  release();
-  await sim.flushMicrotasks();
+  const sim = await startPendingSettle(1);
   await sim.advance(95_000);
   return traceOf("pending_settle_alarm_rescue", sim);
 };
@@ -628,6 +630,126 @@ const scenarioUserLeavesTab = async (): Promise<NamedTrace> => {
   return traceOf("user_leaves_tab", sim);
 };
 
+const runFirstClipFault = async (
+  name: string,
+  clipModes: FakeChrome["kroger"]["clipModes"],
+  clipDelays: number[],
+  failStorageSets: number,
+  recordKrogerChange: boolean,
+  advanceMs: number,
+): Promise<NamedTrace> => {
+  const sim = await bootOpen(1, 0);
+  sim.kroger.clipModes = [...clipModes];
+  sim.kroger.clipDelays = [...clipDelays];
+  sim.kroger.retryAfter = "180";
+  let first = true;
+  sim.beforeBoundary = (kind) => {
+    if (kind === "clip" && first) {
+      first = false;
+      if (recordKrogerChange) {
+        sim.recordEvent("KrogerChanges");
+      }
+      sim.faults.failStorageSets = failStorageSets;
+    }
+    return undefined;
+  };
+  await pressClip(sim);
+  await sim.advance(advanceMs);
+  return traceOf(name, sim);
+};
+
+const scenarioBlockedClipWriteFailRetryClipped = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(2, 0);
+  sim.kroger.clipModes = ["blocked", "ok", "ok"];
+  const secondGate = createGate();
+  let clipCalls = 0;
+  sim.beforeBoundary = (kind) => {
+    if (kind !== "clip") {
+      return undefined;
+    }
+    clipCalls += 1;
+    if (clipCalls === 1) {
+      sim.recordEvent("KrogerChanges");
+      sim.faults.failStorageSets = 1;
+      return undefined;
+    }
+    return secondGate.promise;
+  };
+  await pressClip(sim);
+  await sim.advance(200);
+  sim.recordEvent("KrogerRecovers");
+  secondGate.release();
+  await sim.advance(200);
+  return traceOf("blocked_clip_write_fail_retry_clipped", sim);
+};
+
+const scenarioPendingSettleDoneAllFail = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(2, 20);
+  sim.beforeBoundary = (kind) => {
+    if (kind === "totals") {
+      sim.faults.failStorageSets = 2;
+    }
+    return undefined;
+  };
+  await pressClip(sim);
+  await sim.advance(95_000);
+  return traceOf("pending_settle_done_decide_and_settle_fail", sim);
+};
+
+const scenarioStopRacesSlowStorage = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(2, 40);
+  const stopGate = createGate();
+  await pressClip(sim);
+  await sim.advance(110);
+  sim.faults.storageSetGate = stopGate.promise;
+  sim.recordEvent("PressStop");
+  const stopPending = sim.worker.onMessage({ type: "stop" }, POPUP_URL);
+  await sim.advance(50);
+  stopGate.release();
+  await stopPending;
+  await sim.advance(200);
+  return traceOf("stop_races_slow_storage_write", sim);
+};
+
+const scenarioStartupAlarmCreateFail = async (): Promise<NamedTrace> => {
+  const sim = new FakeChrome(2);
+  sim.kroger.clipDelayMs = 20;
+  sim.faults.failAlarmCreates = 1;
+  await boot(sim);
+  await openPopup(sim);
+  await pressClip(sim);
+  await sim.advance(300);
+  return traceOf("startup_alarm_create_fail", sim);
+};
+
+const scenarioReconcileArmAlarmFail = async (): Promise<NamedTrace> => {
+  const sim = await startMidClipStop();
+  sim.killWorker();
+  sim.faults.failAlarmCreates = 1;
+  sim.recordEvent("PopupClose");
+  sim.recordEvent("PopupOpen");
+  await sim.worker.onMessage({ type: "hello" }, POPUP_URL);
+  await sim.advance(95_000);
+  return traceOf("reconcile_arm_alarm_fail", sim);
+};
+
+const scenarioPendingSettleHelloDoubleFail = async (): Promise<NamedTrace> => {
+  const sim = await startPendingSettle(2);
+  sim.recordEvent("PopupClose");
+  await openPopup(sim);
+  await sim.advance(95_000);
+  return traceOf("pending_settle_hello_double_fail", sim);
+};
+
+const scenarioAlarmDuringRecordResetsQuiet = async (): Promise<NamedTrace> => {
+  const { sim, recordGate, clipPromise } = await startGatedRecord();
+  await sim.advance(30_000);
+  recordGate.release();
+  await clipPromise;
+  await sim.advance(300);
+  return traceOf("alarm_during_record_resets_quiet", sim);
+};
+
 export const collectCodeTraces = async (): Promise<readonly NamedTrace[]> => [
   await scenarioHappyPath(),
   await scenarioStopMidClip(),
@@ -673,5 +795,29 @@ export const collectCodeTraces = async (): Promise<readonly NamedTrace[]> => [
   await scenarioErrorPageReloads(),
   await scenarioThawTabLands(),
   await scenarioUserLeavesTab(),
+  await runFirstClipFault("blocked_clip_write_fail_then_decide", ["blocked"], [0], 1, true, 200),
+  await scenarioBlockedClipWriteFailRetryClipped(),
+  await runFirstClipFault(
+    "refused_progress_write_fail",
+    ["refused"],
+    [300, 300, 300],
+    1,
+    false,
+    1_000,
+  ),
+  await runFirstClipFault(
+    "pending_settle_blocked_all_writes_fail",
+    ["blocked"],
+    [0],
+    3,
+    true,
+    95_000,
+  ),
+  await scenarioPendingSettleDoneAllFail(),
+  await scenarioStopRacesSlowStorage(),
+  await scenarioStartupAlarmCreateFail(),
+  await scenarioReconcileArmAlarmFail(),
+  await scenarioPendingSettleHelloDoubleFail(),
+  await scenarioAlarmDuringRecordResetsQuiet(),
   ...(await collectDstTraces()),
 ];

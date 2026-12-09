@@ -226,7 +226,7 @@ describe("runSession happy path and clipping pool", () => {
     expect(h.patches).toHaveLength(6);
     expect(h.closedTabs).toEqual([TAB]);
     expect(h.clearedAlarm).toBe(1);
-    expect(h.progressTicks).toBe(12);
+    expect(h.progressTicks).toBe(15);
     expect(h.requests.slice(2, 8).map((r) => at(JSON.parse(r.body ?? "{}"), "couponId"))).toEqual([
       "c0",
       "c1",
@@ -570,7 +570,7 @@ describe("runSession sign-in landing, context, pagination, and lifecycle edges",
     await runSession(needsSignIn.ports);
     expect(needsSignIn.settled[0]?.result.outcome).toBe("needsSignIn");
     expect(needsSignIn.trace).toContain("DriverAccess");
-    expect(needsSignIn.progressTicks).toBe(4);
+    expect(needsSignIn.progressTicks).toBe(6);
 
     const noAccess = makeHarness({
       trace: undefined,
@@ -596,7 +596,7 @@ describe("runSession sign-in landing, context, pagination, and lifecycle edges",
       await runSession(h.ports);
       expect(h.settled[0]?.result.outcome).toBe(expectedOutcome);
       expect(h.trace).toContain("DriverProbe");
-      expect(h.progressTicks).toBe(4);
+      expect(h.progressTicks).toBe(expectedOutcome === "tabClosed" ? 5 : 6);
     }
 
     const probeMovedAndStopped = makeHarness({

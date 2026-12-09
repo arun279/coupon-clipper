@@ -90,6 +90,7 @@ IdleWorker == [
     reconcilePhase |-> "none",
     alarmPhase |-> "none",
     pendingSettle |-> FALSE,
+    pendingOutcome |-> "none",
     sweepSnapshot |-> {},
     quietTicks |-> 0
 ]
@@ -172,11 +173,13 @@ TypeOK ==
     /\ sweepMarks \subseteq {"sweep", "sweeping"}
     /\ resweepMarks \subseteq {"resweep", "resweeping"}
     /\ alarmArmed \in BOOLEAN
-    /\ DOMAIN worker = {"up", "reconcilePhase", "alarmPhase", "pendingSettle", "sweepSnapshot", "quietTicks"}
+    /\ DOMAIN worker = {"up", "reconcilePhase", "alarmPhase", "pendingSettle", "pendingOutcome", "sweepSnapshot", "quietTicks"}
     /\ worker.up \in BOOLEAN
     /\ worker.reconcilePhase \in ReconcilePhases
     /\ worker.alarmPhase \in AlarmPhases
     /\ worker.pendingSettle \in BOOLEAN
+    /\ worker.pendingOutcome \in Outcomes \cup {"none"}
+    /\ ~worker.pendingSettle => worker.pendingOutcome = "none"
     /\ worker.sweepSnapshot \subseteq Tabs
     /\ (worker.reconcilePhase # "remove" /\ worker.alarmPhase \notin {"rescueRemove", "sweepRemove"}) => worker.sweepSnapshot = {}
     /\ worker.quietTicks \in 0..2

@@ -856,19 +856,30 @@ describe("worker watchdog, catch-up spacing, pendingSettle, and fault handling",
     expect(simNeg.readStored()).toMatchObject({ run: null, last: { outcome: "interrupted" } });
   });
 
-  it("retries setAccessLevel TRUSTED_CONTEXTS on reconcile when an earlier attempt failed and skips it when absent", async () => {
+  it("tolerates startup alarm creation failure and completes reconcile cleanly", async () => {
     const sim = new FakeChrome(2);
     sim.faults.failAlarmCreates = 1;
     await sim.worker.startup();
-    expect(sim.alarms.size).toBe(0);
+    expect(sim.recordedSteps[0]).toMatchObject({
+      action: "WakeWorker",
+      alarmArmed: false,
+      faults: 1,
+    });
+    expect(sim.recordedSteps.map((s) => s.action)).toEqual([
+      "WakeWorker",
+      "ReconcileGet",
+      "ReconcileArm",
+    ]);
+  });
 
-    const sim2 = new FakeChrome(2);
-    sim2.faults.failAccessLevel = 1;
-    await sim2.worker.startup();
-    expect(sim2.accessLevel).toBeNull();
-    const hello = await sim2.sendMessage({ type: "hello" }, POPUP_URL);
+  it("retries setAccessLevel TRUSTED_CONTEXTS on reconcile when an earlier attempt failed and skips it when absent", async () => {
+    const sim = new FakeChrome(2);
+    sim.faults.failAccessLevel = 1;
+    await sim.worker.startup();
+    expect(sim.accessLevel).toBeNull();
+    const hello = await sim.sendMessage({ type: "hello" }, POPUP_URL);
     expect(hello).toMatchObject({ state: { run: null, last: null } });
-    expect(sim2.accessLevel).toBe("TRUSTED_CONTEXTS");
+    expect(sim.accessLevel).toBe("TRUSTED_CONTEXTS");
 
     const legacy = new FakeChrome(2);
     legacy.faults.omitSetAccessLevel = true;
@@ -906,74 +917,119 @@ describe("worker watchdog, catch-up spacing, pendingSettle, and fault handling",
     sim.assertInvariants();
   });
 
-  it("resets quietTicks on failRecord and settleForDriver so subsequent runs get full watchdog budget", async () => {
+  it("resets quietTicks when recordRun succeeds or fails after an alarm tick", async () => {
+    const simFail = new FakeChrome(2);
+    simFail.faults.autoRedirectDelayMs = null;
+    const failGate = createGate();
+    simFail.faults.storageSetGate = failGate.promise;
+    simFail.faults.failStorageSets = 1;
+    const failed = simFail.worker.onMessage({ type: "clip", windowId: WIN }, POPUP_URL);
+    await simFail.flushMicrotasks();
+    await stepAlarm(simFail, 30_000);
+    expect(simFail.recordedSteps.at(-1)?.quietTicks).toBe(1);
+    failGate.release();
+    expect(await settledWithin(failed)).toEqual({ error: "interrupted" });
+    await simFail.flushMicrotasks();
+    expect(simFail.recordedSteps.find((s) => s.action === "DriverRecord")?.quietTicks).toBe(0);
+
+    const simOk = new FakeChrome(2);
+    simOk.faults.autoRedirectDelayMs = null;
+    const okGate = createGate();
+    simOk.faults.storageSetGate = okGate.promise;
+    const ok = simOk.worker.onMessage({ type: "clip", windowId: WIN }, POPUP_URL);
+    await simOk.flushMicrotasks();
+    await stepAlarm(simOk, 30_000);
+    expect(simOk.recordedSteps.at(-1)?.quietTicks).toBe(1);
+    okGate.release();
+    expect(await settledWithin(ok)).toEqual({ started: true });
+    expect(simOk.recordedSteps.find((s) => s.action === "DriverRecord")?.quietTicks).toBe(0);
+    await stepAlarm(simOk, 30_000);
+    await stepAlarm(simOk, 30_000);
+    expect(simOk.readStored().run).not.toBeNull();
+  });
+
+  it("resets quietTicks on DriverClose and settleForDriver so subsequent runs get full watchdog budget", async () => {
     const sim = new FakeChrome(2);
-    sim.faults.autoRedirectDelayMs = null;
-    const recordGate = createGate();
-    sim.faults.storageSetGate = recordGate.promise;
-    sim.faults.failStorageSets = 1;
-    const first = sim.worker.onMessage({ type: "clip", windowId: WIN }, POPUP_URL);
+    const removeGate = createGate();
+    sim.faults.tabRemoveGate = removeGate.promise;
+    await startRun(sim);
+    await sim.advance(300);
+    await stepAlarm(sim, 30_000);
+    expect(sim.recordedSteps.at(-1)?.quietTicks).toBe(1);
+    const settleGate = createGate();
+    sim.faults.storageSetGate = settleGate.promise;
+    removeGate.release();
+    await sim.flushMicrotasks();
+    expect(sim.recordedSteps.find((s) => s.action === "DriverClose")?.quietTicks).toBe(0);
+    await stepAlarm(sim, 30_000);
+    expect(sim.recordedSteps.at(-1)?.quietTicks).toBe(1);
+    settleGate.release();
+    await sim.flushMicrotasks();
+    expect(sim.recordedSteps.find((s) => s.action === "DriverSettle")?.quietTicks).toBe(0);
+
+    const secondRecordGate = createGate();
+    sim.faults.storageSetGate = secondRecordGate.promise;
+    const second = sim.worker.onMessage({ type: "clip", windowId: WIN }, POPUP_URL);
     await sim.flushMicrotasks();
     await stepAlarm(sim, 30_000);
-    recordGate.release();
-    expect(await settledWithin(first)).toEqual({ error: "interrupted" });
-    await sim.flushMicrotasks();
-    const recordFailStep = sim.recordedSteps.find((s) => s.action === "DriverRecord");
-    expect(recordFailStep?.quietTicks).toBe(0);
-
-    const simSettle = new FakeChrome(2);
-    const removeGate = createGate();
-    simSettle.faults.tabRemoveGate = removeGate.promise;
-    await startRun(simSettle);
-    await simSettle.advance(300);
-    await stepAlarm(simSettle, 30_000);
-    expect(simSettle.recordedSteps.at(-1)?.quietTicks).toBe(1);
-    removeGate.release();
-    await simSettle.flushMicrotasks();
-    const settleStep = simSettle.recordedSteps.find((s) => s.action === "DriverSettle");
-    expect(settleStep?.quietTicks).toBe(0);
-    const secondRecordGate = createGate();
-    simSettle.faults.storageSetGate = secondRecordGate.promise;
-    const second = simSettle.worker.onMessage({ type: "clip", windowId: WIN }, POPUP_URL);
-    await simSettle.flushMicrotasks();
-    await stepAlarm(simSettle, 30_000);
-    await stepAlarm(simSettle, 30_000);
+    await stepAlarm(sim, 30_000);
     secondRecordGate.release();
     expect(await settledWithin(second)).toEqual({ started: true });
-    await simSettle.advance(300);
-    expect(simSettle.readStored().last?.outcome).toBe("done");
+    await sim.advance(300);
+    expect(sim.readStored().last?.outcome).toBe("done");
+  });
 
-    const simQueryFail = new FakeChrome(2);
-    simQueryFail.storage.set(STORAGE_KEY, {
+  it("emits ReconcileQuery and ReconcileRemove when reconcile tabs.query rejects", async () => {
+    const sim = new FakeChrome(2);
+    sim.storage.set(STORAGE_KEY, {
       schema: 1,
       run: null,
       last: null,
       sweep: [toMark("cc-bbbbbbbb-0000-4000-8000-000000000000")],
       resweep: [],
     });
-    simQueryFail.faults.failTabQueries = 1;
-    await simQueryFail.worker.startup();
-    expect(simQueryFail.trace).toContain("ReconcileQuery");
-    expect(simQueryFail.trace).toContain("ReconcileRemove");
+    sim.faults.failTabQueries = 1;
+    await sim.worker.startup();
+    expect(sim.trace).toContain("ReconcileQuery");
+    expect(sim.trace).toContain("ReconcileRemove");
+  });
 
-    const simAbandonPatch = new FakeChrome(2);
+  it("ignores late patchRunForDriver writes after watchdog abandons the driver", async () => {
+    const sim = new FakeChrome(2);
     const writeGate = createGate();
     const listGate = createGate();
-    simAbandonPatch.beforeBoundary = (kind) => (kind === "list" ? listGate.promise : undefined);
-    await startRun(simAbandonPatch);
-    await simAbandonPatch.advance(200);
-    simAbandonPatch.faults.storageSetGate = writeGate.promise;
-    const stopPending = simAbandonPatch.worker.onMessage({ type: "stop" }, POPUP_URL);
-    await simAbandonPatch.flushMicrotasks();
+    sim.beforeBoundary = (kind) => (kind === "list" ? listGate.promise : undefined);
+    await startRun(sim);
+    await sim.advance(200);
+    sim.faults.storageSetGate = writeGate.promise;
+    const stopPending = sim.worker.onMessage({ type: "stop" }, POPUP_URL);
+    await sim.flushMicrotasks();
     listGate.release();
-    await simAbandonPatch.flushMicrotasks();
-    await stepAlarm(simAbandonPatch, 30_000);
-    await stepAlarm(simAbandonPatch, 30_000);
-    const rescuePending = stepAlarm(simAbandonPatch, 30_000);
-    await simAbandonPatch.flushMicrotasks();
+    await sim.flushMicrotasks();
+    await stepAlarm(sim, 30_000);
+    await stepAlarm(sim, 30_000);
+    const rescuePending = stepAlarm(sim, 30_000);
+    await sim.flushMicrotasks();
     writeGate.release();
     await stopPending;
     await rescuePending;
-    expect(simAbandonPatch.readStored().run).toBeNull();
+    expect(sim.readStored().run).toBeNull();
+  });
+
+  it("settles dead-run pendingSettle cleanly before starting a new clip run", async () => {
+    const simDead = new FakeChrome(2);
+    simDead.faults.autoRedirectDelayMs = null;
+    await startRun(simDead);
+    await stepAlarm(simDead, 30_000);
+    await stepAlarm(simDead, 30_000);
+    simDead.faults.failStorageSets = 1;
+    await stepAlarm(simDead, 30_000);
+    expect(simDead.readStored().run).not.toBeNull();
+    simDead.faults.autoRedirectDelayMs = 20;
+    expect(await simDead.sendMessage({ type: "clip", windowId: WIN }, POPUP_URL)).toEqual({
+      started: true,
+    });
+    await simDead.advance(300);
+    expect(simDead.readStored().last?.outcome).toBe("done");
   });
 });

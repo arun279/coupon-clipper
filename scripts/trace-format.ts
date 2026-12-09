@@ -320,46 +320,59 @@ export const parseDeclaredTraceActions = (source: string): readonly string[] => 
   return actions;
 };
 
-const stripQuantifiers = (body: string): string =>
-  body.replace(/\\E\s+[A-Za-z0-9_]+\s+\\in\s+[^:]+:/g, "");
+const quantifierPrefix = /^\\E\s+[A-Za-z][A-Za-z0-9_]*\s+\\in\s+[^:()/]+:\s*/;
+const actionDisjunct = /^([A-Z][A-Za-z0-9_]*)(?:\(([A-Za-z][A-Za-z0-9_]*)\))?$/;
 
-const extractDisjunctNames = (body: string): readonly string[] => {
+const extractDisjunctNames = (body: string): readonly string[] | undefined => {
   const names: string[] = [];
-  for (const part of stripQuantifiers(body).split("\\/")) {
+  for (const [index, part] of body.split("\\/").entries()) {
     const trimmed = part.trim();
-    const match = /^([A-Z][A-Za-z0-9_]*)(?:\([^)]*\))?$/.exec(trimmed);
-    const name = match?.[1];
-    if (name !== undefined && !names.includes(name)) {
+    if (trimmed === "") {
+      if (index === 0) {
+        continue;
+      }
+      return undefined;
+    }
+    const name = actionDisjunct.exec(trimmed.replace(quantifierPrefix, ""))?.[1];
+    if (name === undefined) {
+      return undefined;
+    }
+    if (!names.includes(name)) {
       names.push(name);
     }
   }
-  return names;
+  return names.length === 0 ? undefined : names;
 };
 
-export const parseNextActions = (clipperSource: string): readonly string[] => {
+export const parseNextActions = (clipperSource: string): readonly string[] | undefined => {
   const nextBody = operatorBody(clipperSource, "Next");
-  if (nextBody === undefined) {
-    return [];
+  const tops = nextBody === undefined ? undefined : extractDisjunctNames(nextBody);
+  if (tops === undefined) {
+    return undefined;
   }
   const actions: string[] = [];
-  const visit = (name: string) => {
-    if (name.endsWith("Actions")) {
-      const groupBody = operatorBody(clipperSource, name);
-      if (groupBody !== undefined) {
-        for (const child of extractDisjunctNames(groupBody)) {
-          visit(child);
-        }
+  const visiting = new Set<string>();
+  const visit = (name: string): boolean => {
+    if (!name.endsWith("Actions")) {
+      if (!actions.includes(name)) {
+        actions.push(name);
       }
-      return;
+      return true;
     }
-    if (!actions.includes(name)) {
-      actions.push(name);
+    if (visiting.has(name)) {
+      return false;
     }
+    const groupBody = operatorBody(clipperSource, name);
+    const children = groupBody === undefined ? undefined : extractDisjunctNames(groupBody);
+    if (children === undefined) {
+      return false;
+    }
+    visiting.add(name);
+    const ok = children.every((child) => visit(child));
+    visiting.delete(name);
+    return ok;
   };
-  for (const top of extractDisjunctNames(nextBody)) {
-    visit(top);
-  }
-  return actions;
+  return tops.every((top) => visit(top)) ? actions : undefined;
 };
 
 export const unaccountedNextActions = (
