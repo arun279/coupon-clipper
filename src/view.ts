@@ -412,17 +412,11 @@ export const view = (state: Stored, live: LiveChecks): PopupView => {
     return runView(state.run, live);
   }
   if (live.starting === true) {
-    return live.stopping === true
-      ? {
-          state: "stopping",
-          slots: { announce: "Stopping. No coupons have been clipped yet." },
-          progress: null,
-        }
-      : {
-          state: "checking",
-          slots: { announce: "Checking your coupons." },
-          progress: null,
-        };
+    return {
+      state: "checking",
+      slots: { announce: "Checking your coupons." },
+      progress: null,
+    };
   }
   if (!live.online) {
     return { state: "offline", slots: { announce: "You're offline." }, progress: null };

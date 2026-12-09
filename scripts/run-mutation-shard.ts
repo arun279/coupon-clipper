@@ -11,7 +11,7 @@ const args = [
   "stryker",
   "run",
   "--incremental",
-  `--incrementalFile`,
+  "--incrementalFile",
   `reports/stryker-${group}.json`,
   "--mutate",
   MUTATION_GROUPS[group].join(","),

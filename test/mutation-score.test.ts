@@ -1,6 +1,7 @@
-import { readdirSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { collectSourceFiles } from "../scripts/architecture.ts";
 import {
   expectedMutatedFiles,
   isMutationGroup,
@@ -8,6 +9,7 @@ import {
   MUTATION_GROUPS,
 } from "../scripts/mutation-groups.ts";
 import { scoreOf } from "../scripts/mutation-score.ts";
+import { at as readProp } from "../src/shape.ts";
 
 const LIMIT = "Hit limit reached (101/100)";
 
@@ -138,17 +140,23 @@ describe("scoreOf", () => {
     );
   });
 
-  it("keeps MUTATION_GROUPS disjoint and in sync with stryker.config.json", () => {
+  it("keeps MUTATION_GROUPS disjoint and exactly equal to stryker.config.json mutate files", () => {
     const config: unknown = JSON.parse(readFileSync("stryker.config.json", "utf8"));
-    expect(typeof config === "object" && config !== null && "mutate" in config).toBe(true);
-    const allSrc = readdirSync("src")
-      .filter((name) => name.endsWith(".ts"))
-      .map((name) => `src/${name}`);
+    const mutate = readProp(config, "mutate");
+    expect(Array.isArray(mutate)).toBe(true);
+    const configured: string[] = [];
+    if (Array.isArray(mutate)) {
+      for (const entry of mutate) {
+        if (entry === "src/**/*.ts") {
+          configured.push(...collectSourceFiles("src").keys());
+        } else if (typeof entry === "string") {
+          configured.push(entry);
+        }
+      }
+    }
     const flat = MUTATION_GROUP_NAMES.flatMap((group) => MUTATION_GROUPS[group]);
     expect(new Set(flat).size).toBe(flat.length);
-    for (const file of allSrc) {
-      expect(expectedMutatedFiles().has(file)).toBe(true);
-    }
+    expect([...expectedMutatedFiles()].sort()).toEqual([...new Set(configured)].sort());
     expect(isMutationGroup("engine")).toBe(true);
     expect(isMutationGroup("other")).toBe(false);
     expect(expectedMutatedFiles("ui").size).toBe(MUTATION_GROUPS.ui.length);

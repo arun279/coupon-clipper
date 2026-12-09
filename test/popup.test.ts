@@ -533,11 +533,48 @@ describe("createPopupController", () => {
     expect(hDouble.sent.filter((m) => m.type === "clip")).toHaveLength(1);
     const pStopEarly = cDouble.stop();
     await Promise.resolve();
-    expect(hDouble.rendered.at(-1)?.state).toBe("stopping");
+    expect(hDouble.rendered.at(-1)?.state).toBe("checking");
     hDouble.emitStorage(done);
     clipRace.resolve({ locked: true, state: activeStored(false) });
     await Promise.all([pA, pB, pStopEarly]);
     expect(hDouble.rendered.at(-1)?.state).toBe("done");
+
+    const hPreRunStop = makeHarness({
+      sendMessage: async (message) => {
+        if (message.type === "hello") {
+          return { state: undefined };
+        }
+        if (message.type === "stop") {
+          return { ok: true };
+        }
+        return { error: "interrupted" };
+      },
+    });
+    const cPreRunStop = createPopupController(hPreRunStop.env);
+    await cPreRunStop.init();
+    const pFirstStart = cPreRunStop.start();
+    const pFirstStop = cPreRunStop.stop();
+    await Promise.all([pFirstStart, pFirstStop]);
+    expect(hPreRunStop.rendered.at(-1)?.state).toBe("error");
+    hPreRunStop.emitStorage(activeStored(false));
+    expect(hPreRunStop.rendered.at(-1)?.state).toBe("running");
+
+    const hDelayedHelloStop = makeHarness({
+      sendMessage: async (message) => {
+        if (message.type === "hello") {
+          return await createGate<unknown>().promise;
+        }
+        return { ok: true, started: true };
+      },
+    });
+    const cDelayed = createPopupController(hDelayedHelloStop.env);
+    void cDelayed.init();
+    await Promise.resolve();
+    await Promise.resolve();
+    await cDelayed.start();
+    await cDelayed.stop();
+    expect(hDelayedHelloStop.rendered.at(-1)?.state).toBe("checking");
+    cDelayed.dispose();
 
     const hClipErrAfterStorage = makeHarness({
       sendMessage: async (message) => {
@@ -582,6 +619,11 @@ describe("createPopupController", () => {
     await cRetry.init();
     expect(hRetry.rendered.at(-1)?.state).toBe("refused");
     expect(hRetry.rendered.at(-1)?.slots.retryAt).toBeDefined();
+    const firstTimer = hRetry.timers.at(-1);
+    expect(firstTimer?.ms).toBe(2_025);
+    expect(firstTimer?.cancelled).toBe(false);
+    hRetry.emitStorage(blockedSoon);
+    expect(firstTimer?.cancelled).toBe(true);
     const retryTimer = hRetry.timers.at(-1);
     expect(retryTimer?.ms).toBe(2_025);
     expect(retryTimer?.cancelled).toBe(false);
@@ -611,10 +653,7 @@ describe("createPopupController", () => {
     expect(farTimer?.cancelled).toBe(true);
   });
 
-  it("stays on done when worker hello reply races behind a live settle write", async () => {
-    const sim = new FakeChrome();
-    sim.kroger.coupons = [];
-    const settleGate = createGate<void>();
+  const mountOnSim = (sim: FakeChrome) => {
     const rendered: PopupView[] = [];
     let onChanged: ((raw: unknown) => void) | null = null;
     const origMapSet = sim.storage.set.bind(sim.storage);
@@ -625,13 +664,6 @@ describe("createPopupController", () => {
       }
       return res;
     };
-
-    expect(await sim.sendMessage({ type: "clip", windowId: WIN }, POPUP_URL)).toEqual({
-      started: true,
-    });
-    sim.faults.storageSetGate = settleGate.promise;
-    await sim.flushMicrotasks();
-
     const controller = createPopupController({
       now: () => sim.now,
       version: "1.0.0",
@@ -653,6 +685,20 @@ describe("createPopupController", () => {
       },
       focusStart: () => undefined,
     });
+    return { controller, rendered };
+  };
+
+  it("stays on nothing-new when worker hello reply races behind a live settle write", async () => {
+    const sim = new FakeChrome();
+    sim.kroger.coupons = [];
+    const settleGate = createGate<void>();
+    const { controller, rendered } = mountOnSim(sim);
+
+    expect(await sim.sendMessage({ type: "clip", windowId: WIN }, POPUP_URL)).toEqual({
+      started: true,
+    });
+    sim.faults.storageSetGate = settleGate.promise;
+    await sim.flushMicrotasks();
 
     const initPromise = controller.init();
     await sim.flushMicrotasks();
@@ -661,6 +707,37 @@ describe("createPopupController", () => {
     await sim.advance(400);
     await initPromise;
     expect(rendered.at(-1)?.state).toBe("nothing-new");
+    controller.dispose();
+  });
+
+  it("keeps showing running with Stop available if a pre-run Stop lands on a cold worker before clip starts", async () => {
+    const sim = new FakeChrome();
+    sim.kroger.clipDelayMs = 50;
+    sim.storage.set(STORAGE_KEY, {
+      schema: 1,
+      run: null,
+      last: null,
+      sweep: [MARK],
+      resweep: [],
+    });
+    const { controller, rendered } = mountOnSim(sim);
+
+    await controller.init();
+    sim.killWorker();
+    const reconcileGate = createGate<void>();
+    sim.faults.alarmCreateGate = reconcileGate.promise;
+    const startP = controller.start();
+    await sim.flushMicrotasks();
+    const stopP = controller.stop();
+    await sim.flushMicrotasks();
+    sim.faults.alarmCreateGate = null;
+    reconcileGate.resolve();
+    await Promise.all([startP, stopP]);
+    await sim.advance(100);
+    expect(rendered.some((v) => v.state === "running")).toBe(true);
+    expect(rendered.some((v) => v.state === "stopping")).toBe(false);
+    await sim.advance(10_000);
+    expect(rendered.at(-1)?.state).toBe("done");
     controller.dispose();
   });
 });

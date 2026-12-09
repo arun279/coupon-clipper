@@ -213,7 +213,7 @@ export const createPopupController = (env: PopupEnv): PopupController => {
 
   const stop = async (): Promise<void> => {
     noAnswer = false;
-    if (stored.run !== null || starting) {
+    if (stored.run !== null) {
       stopping = true;
       paint();
     }

@@ -365,8 +365,6 @@ describe("createPopupRenderer", () => {
 
     const fAllowAction = makeFakeDoc(true);
     const rAllowAction = createPopupRenderer(fAllowAction.doc);
-    const allowPrev = new FakeElement("button", { action: "allow" });
-    allowPrev.visible = false;
     fAllowAction.setActive(fAllowAction.actionBtn);
     fAllowAction.actionBtn.dataset.action = "allow";
     fAllowAction.actionBtn.visible = false;

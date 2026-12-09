@@ -24,7 +24,7 @@ const problems = Object.entries(files).flatMap(([path, file]: [string, unknown])
   const mutants = at(file, "mutants");
   const result = Array.isArray(mutants) ? scoreOf(mutants) : undefined;
   if (!MUTATED_FILES.has(path)) {
-    return [`${path}: no mutation threshold; add one to scripts/check-mutation.ts`];
+    return [`${path}: no mutation threshold; add one to scripts/mutation-groups.ts`];
   }
   if (result === undefined) {
     return [`${path}: the report has a mutant with no known status`];
