@@ -8,7 +8,9 @@
     "scripts/mutation-score.ts",
     "scripts/comment-counters.ts",
     "scripts/tlc-verdict.ts",
-    "scripts/scorecard.ts"
+    "scripts/scorecard.ts",
+    "scripts/architecture.ts",
+    "scripts/trace-format.ts"
   ],
   "reporters": ["clear-text", "json"],
   "clearTextReporter": { "reportScoreTable": false },

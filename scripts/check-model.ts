@@ -1,8 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
   copyFileSync,
-  existsSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -10,8 +8,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
-import { at } from "../src/shape.ts";
+import { join } from "node:path";
+import { resolveJar, resolveJava } from "./tlc-runtime.ts";
 import {
   actionHitsOf,
   type ConfigSummary,
@@ -24,78 +22,39 @@ import {
   parseCli,
   parseConfig,
   parseExpectations,
-  parseJavaMajor,
   subsumes,
   unfiredFromCoverage,
   verdictOf,
 } from "./tlc-verdict.ts";
+import { generateAllWitnesses } from "./tlc-witness-gen.ts";
+import {
+  buildNegativeControls,
+  buildTraceConfig,
+  DEFAULT_REFUSE_LIMIT,
+  EXTERNAL_NEXT_ACTIONS,
+  missingTraceActions,
+  missingWitnessOutcomes,
+  parseDeclaredTraceActions,
+  parseNextActions,
+  parseWitnesses,
+  readTraceActions,
+  readTraceMeta,
+  renderTraceDataModule,
+  unaccountedNextActions,
+} from "./trace-format.ts";
 
-const TOOLS_MANIFEST = ".github/actions/setup/tools.json";
-const TLA_MODULES = ["Types.tla", "Clipper.tla", "Mutants.tla"];
+const TLA_MODULES = [
+  "Types.tla",
+  "Clipper.tla",
+  "Mutants.tla",
+  "TraceData.tla",
+  "TraceClipper.tla",
+];
+const WITNESS_FIXTURE = "test/fixtures/tlc-witnesses.json";
 const STRUCTURAL_INVARIANTS = new Set(["TypeOK", "OpenHasFreeTab"]);
 const DEFINED_IN_TYPES = new Set(["TypeOK"]);
 const POPUP_LIVENESS = new Set(["DesignPopupLiveness", "DesignHealthyWorker"]);
 const GROUPS = new Set<string>(MODEL_GROUPS);
-const MIN_JAVA_MAJOR = 21;
-
-const javaAtLeast21 = (command: string): boolean => {
-  const probe = spawnSync(command, ["-version"], { encoding: "utf8" });
-  if (probe.status !== 0) {
-    return false;
-  }
-  const major = parseJavaMajor(`${probe.stdout}${probe.stderr}`);
-  return major !== undefined && major >= MIN_JAVA_MAJOR;
-};
-
-const resolveDarwinJava = (): string | undefined => {
-  const probe = spawnSync("/usr/libexec/java_home", ["-v", "21"], { encoding: "utf8" });
-  const darwinHome = probe.status === 0 ? probe.stdout.trim() : "";
-  const darwinJava = darwinHome === "" ? "" : join(darwinHome, "bin", "java");
-  if (darwinJava !== "" && existsSync(darwinJava) && javaAtLeast21(darwinJava)) {
-    return darwinJava;
-  }
-  return [
-    "/opt/homebrew/opt/openjdk@21/bin/java",
-    "/usr/local/opt/openjdk@21/bin/java",
-    "/opt/homebrew/opt/openjdk/bin/java",
-    "/usr/local/opt/openjdk/bin/java",
-  ].find((candidate) => existsSync(candidate) && javaAtLeast21(candidate));
-};
-
-const resolveJava = (): string => {
-  const fromHome = process.env.JAVA_HOME ? join(process.env.JAVA_HOME, "bin", "java") : "";
-  if (fromHome !== "" && existsSync(fromHome) && javaAtLeast21(fromHome)) {
-    return fromHome;
-  }
-  if (javaAtLeast21("java")) {
-    return "java";
-  }
-  const darwin = process.platform === "darwin" ? resolveDarwinJava() : undefined;
-  if (darwin !== undefined) {
-    return darwin;
-  }
-  throw new Error("Java 21+ is required; set JAVA_HOME or put java 21+ on PATH");
-};
-
-const resolveJar = (): string => {
-  const found = (process.env.PATH ?? "")
-    .split(delimiter)
-    .map((directory) => resolve(directory, "tla2tools"))
-    .find((path) => existsSync(path));
-  if (found === undefined) {
-    throw new Error(`tla2tools is not on PATH; install it from ${TOOLS_MANIFEST}`);
-  }
-  const manifest: unknown = JSON.parse(readFileSync(TOOLS_MANIFEST, "utf8"));
-  const expectedSha = at(manifest, "tla2tools", "sha256");
-  if (typeof expectedSha !== "string") {
-    throw new Error(`${TOOLS_MANIFEST} is missing tla2tools.sha256`);
-  }
-  const actualSha = createHash("sha256").update(readFileSync(found)).digest("hex");
-  if (actualSha !== expectedSha) {
-    throw new Error(`tla2tools SHA-256 mismatch: expected ${expectedSha}, got ${actualSha}`);
-  }
-  return found;
-};
 
 const java = resolveJava();
 const jar = resolveJar();
@@ -104,14 +63,16 @@ const livenessProperties = livenessNamesOf(clipperSource);
 const definedProperties = definedPropertiesOf(clipperSource);
 
 const runSany = (): boolean => {
+  const scratch = mkdtempSync(join(tmpdir(), "sany-"));
   const { status, stdout, stderr } = spawnSync(
     java,
-    ["-cp", jar, "tla2sany.SANY", ...TLA_MODULES],
+    [`-Djava.io.tmpdir=${scratch}`, "-cp", jar, "tla2sany.SANY", ...TLA_MODULES],
     {
       cwd: "model",
       encoding: "utf8",
     },
   );
+  rmSync(scratch, { recursive: true, force: true });
   const bad = status !== 0 || /Error|Aborting|Warning/i.test(`${stdout}${stderr}`);
   process.stdout.write(`${bad ? "FAIL" : "ok  "} SANY ${TLA_MODULES.join(" ")}\n`);
   if (bad) {
@@ -305,6 +266,8 @@ type TlcRun = {
   expected: string;
   finalLivenessOnly: boolean;
   measureCoverage: boolean;
+  lightweight?: boolean;
+  traceDataOverride?: string;
 };
 
 const runTlc = (run: TlcRun): boolean => {
@@ -312,9 +275,13 @@ const runTlc = (run: TlcRun): boolean => {
   for (const file of TLA_MODULES) {
     copyFileSync(join("model", file), join(scratch, file));
   }
+  if (run.traceDataOverride !== undefined) {
+    writeFileSync(join(scratch, "TraceData.tla"), run.traceDataOverride);
+  }
   writeFileSync(join(scratch, `${run.cfgName}.cfg`), run.cfgText);
   const args = [
-    "-Xmx2g",
+    `-Djava.io.tmpdir=${scratch}`,
+    run.lightweight === true ? "-Xmx512m" : "-Xmx2g",
     "-XX:+UseParallelGC",
     "-cp",
     jar,
@@ -322,7 +289,7 @@ const runTlc = (run: TlcRun): boolean => {
     "-deadlock",
     ...(run.finalLivenessOnly ? ["-lncheck", "final"] : []),
     "-workers",
-    "2",
+    run.lightweight === true ? "1" : "2",
     ...(run.measureCoverage ? ["-coverage", "60"] : []),
     "-metadir",
     join(scratch, "states"),
@@ -423,6 +390,169 @@ const matchesGroup = (group: string, config: string): boolean => {
   return hasLiveness && (group === "liveness-popup") === POPUP_LIVENESS.has(config);
 };
 
+const checkTraceActionCoverage = (
+  traceDataRaw: string,
+  witnesses: readonly { readonly steps: readonly { readonly action: string }[] }[],
+): boolean => {
+  const nextActions = parseNextActions(clipperSource);
+  const declaredTraceActions = parseDeclaredTraceActions(
+    readFileSync("model/TraceClipper.tla", "utf8"),
+  );
+  if (nextActions === undefined) {
+    process.stderr.write(
+      "FAIL trace action coverage: failed to parse Next actions from model/Clipper.tla\n",
+    );
+    return false;
+  }
+  const tlcActions = [...totalHits.keys()];
+  const parsedSet = new Set(nextActions);
+  const parserMissed = tlcActions.filter((action) => !parsedSet.has(action));
+  const tlcMissed = nextActions.filter((action) => !totalHits.has(action));
+  if (tlcActions.length === 0 || parserMissed.length > 0 || tlcMissed.length > 0) {
+    process.stderr.write(
+      `FAIL trace action coverage: Next parser and TLC coverage diverged (parserMissed=[${parserMissed.join(", ")}], tlcMissed=[${tlcMissed.join(", ")}])\n`,
+    );
+    return false;
+  }
+  const unaccounted = unaccountedNextActions(
+    tlcActions,
+    declaredTraceActions,
+    EXTERNAL_NEXT_ACTIONS,
+  );
+  if (unaccounted.length > 0) {
+    process.stderr.write(
+      `FAIL trace action coverage: Clipper.tla Next actions missing from ActionNamed and EXTERNAL_NEXT_ACTIONS: ${unaccounted.join(", ")}\n`,
+    );
+    return false;
+  }
+  const observedTraceActions = new Set<string>(readTraceActions(traceDataRaw));
+  for (const witness of witnesses) {
+    for (const step of witness.steps) {
+      observedTraceActions.add(step.action);
+    }
+  }
+  const uncoveredTraceActions = missingTraceActions(declaredTraceActions, observedTraceActions);
+  if (declaredTraceActions.length === 0 || uncoveredTraceActions.length > 0) {
+    process.stderr.write(
+      declaredTraceActions.length === 0
+        ? "FAIL trace action coverage: no ActionNamed entries found in model/TraceClipper.tla\n"
+        : `FAIL trace action coverage: unexercised ActionNamed entries: ${uncoveredTraceActions.join(", ")}\n`,
+    );
+    return false;
+  }
+  process.stdout.write(
+    `ok   trace action coverage: ${String(declaredTraceActions.length)}/${String(tlcActions.length)} Next actions exercised (${String(EXTERNAL_NEXT_ACTIONS.length)} external excluded)\n`,
+  );
+  return true;
+};
+
+const runTraceDriftGate = (): boolean => {
+  const traceDataRaw = readFileSync("model/TraceData.tla", "utf8");
+  const traceMeta = readTraceMeta(traceDataRaw);
+  if (traceMeta.length === 0) {
+    process.stderr.write("FAIL trace drift: model/TraceData.tla has zero traces\n");
+    return false;
+  }
+  const codeTracesOk = traceMeta
+    .map((meta, index) =>
+      runTlc({
+        label: `TraceData[${String(index + 1)}](${meta.name})`,
+        moduleFile: "TraceClipper.tla",
+        cfgName: `TraceData_${String(index + 1)}`,
+        cfgText: buildTraceConfig(index + 1, meta.coupons, meta.maxInFlight, DEFAULT_REFUSE_LIMIT),
+        expected: "TraceNotAccepted",
+        finalLivenessOnly: true,
+        measureCoverage: false,
+        lightweight: true,
+      }),
+    )
+    .every(Boolean);
+
+  const committedRaw = readFileSync(WITNESS_FIXTURE, "utf8");
+  const witnesses = parseWitnesses(JSON.parse(committedRaw));
+  if (witnesses === undefined) {
+    process.stderr.write(`FAIL witness drift: ${WITNESS_FIXTURE} failed schema validation\n`);
+    return false;
+  }
+  const missing = missingWitnessOutcomes(witnesses);
+  if (missing.length > 0) {
+    process.stderr.write(`FAIL witness drift: missing outcomes ${missing.join(", ")}\n`);
+    return false;
+  }
+  if (!checkTraceActionCoverage(traceDataRaw, witnesses)) {
+    return false;
+  }
+
+  const freshWitnesses = generateAllWitnesses(java, jar);
+  const freshRaw = `${JSON.stringify(freshWitnesses, null, 2)}\n`;
+  if (freshRaw !== committedRaw) {
+    process.stderr.write(
+      `FAIL witness drift: ${WITNESS_FIXTURE} is stale; run pnpm generate:drift\n`,
+    );
+    return false;
+  }
+  process.stdout.write(
+    `ok   witness freshness: ${String(witnesses.length)} deterministic TLC witnesses match ${WITNESS_FIXTURE}\n`,
+  );
+
+  const witnessModule = renderTraceDataModule(witnesses);
+  const witnessesOk = witnesses
+    .map((witness, index) =>
+      runTlc({
+        label: `Witness(${witness.name})`,
+        moduleFile: "TraceClipper.tla",
+        cfgName: `Witness_${String(index + 1)}`,
+        cfgText: buildTraceConfig(
+          index + 1,
+          witness.coupons,
+          witness.maxInFlight,
+          DEFAULT_REFUSE_LIMIT,
+        ),
+        expected: "TraceNotAccepted",
+        finalLivenessOnly: true,
+        measureCoverage: false,
+        lightweight: true,
+        traceDataOverride: witnessModule,
+      }),
+    )
+    .every(Boolean);
+
+  const doneWitness = witnesses.find((w) => w.outcome === "done");
+  const blockedWitness = witnesses.find((w) => w.outcome === "blocked");
+  const stoppedWitness = witnesses.find((w) => w.outcome === "stopped");
+  if (doneWitness === undefined || blockedWitness === undefined || stoppedWitness === undefined) {
+    return false;
+  }
+  const corrupt = buildNegativeControls({
+    done: doneWitness,
+    blocked: blockedWitness,
+    stopped: stoppedWitness,
+  });
+  const corruptModule = renderTraceDataModule(corrupt);
+  const controlsOk = corrupt
+    .map((trace, index) =>
+      runTlc({
+        label: `TraceControl(${trace.name})`,
+        moduleFile: "TraceClipper.tla",
+        cfgName: `TraceControl_${String(index + 1)}`,
+        cfgText: buildTraceConfig(
+          index + 1,
+          trace.coupons,
+          trace.maxInFlight,
+          DEFAULT_REFUSE_LIMIT,
+        ),
+        expected: "pass",
+        finalLivenessOnly: true,
+        measureCoverage: false,
+        lightweight: true,
+        traceDataOverride: corruptModule,
+      }),
+    )
+    .every(Boolean);
+
+  return codeTracesOk && witnessesOk && controlsOk;
+};
+
 const runSuite = (
   entries: Record<string, string>,
   selected: readonly string[],
@@ -445,7 +575,7 @@ const runSuite = (
     return configsOk && runControls(entries, []);
   }
   if (group === "safety" || (group === undefined && selected.length === 0)) {
-    return checkActionCoverage() && configsOk;
+    return checkActionCoverage() && configsOk && runTraceDriftGate();
   }
   return configsOk;
 };

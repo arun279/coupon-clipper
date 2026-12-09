@@ -1,5 +1,5 @@
 import { LONGEST_WAIT_MS } from "./kroger.ts";
-import { isMark } from "./marks.ts";
+import { isMark, type Mark } from "./marks.ts";
 import { at, isAmount, isObject, isWhole } from "./shape.ts";
 
 export const OUTCOMES = [
@@ -16,7 +16,9 @@ export const OUTCOMES = [
   "interrupted",
 ] as const;
 
-type Outcome = (typeof OUTCOMES)[number];
+export type Outcome = (typeof OUTCOMES)[number];
+
+type NonBlockedOutcome = Exclude<Outcome, "blocked">;
 
 export interface Progress {
   readonly total: number;
@@ -26,15 +28,16 @@ export interface Progress {
   readonly boostSkipped: number;
 }
 
-export interface Result extends Progress {
-  readonly outcome: Outcome;
+export type Result = Progress & {
   readonly endedAt: number;
-  readonly retryAt: number | null;
   readonly seen: boolean;
-}
+} & (
+    | { readonly outcome: "blocked"; readonly retryAt: number | null }
+    | { readonly outcome: NonBlockedOutcome; readonly retryAt: null }
+  );
 
 export interface Run {
-  readonly mark: string;
+  readonly mark: Mark;
   readonly startedAt: number;
   readonly clipAt: number | null;
   readonly stop: boolean;
@@ -43,8 +46,8 @@ export interface Run {
 }
 
 export interface SweepBuckets {
-  readonly sweep: readonly string[];
-  readonly resweep: readonly string[];
+  readonly sweep: readonly Mark[];
+  readonly resweep: readonly Mark[];
 }
 
 export interface Stored extends SweepBuckets {
@@ -70,10 +73,6 @@ const isOutcome = (value: unknown): value is Outcome =>
 
 const orNull = <T>(value: unknown, read: (raw: unknown) => T | undefined): T | null | undefined =>
   value === null ? null : read(value);
-
-const isLock = (retryAt: number | null, outcome: Outcome, endedAt: number) =>
-  retryAt === null ||
-  (outcome === "blocked" && retryAt >= endedAt && retryAt - endedAt <= LONGEST_WAIT_MS);
 
 const readProgress = (raw: unknown): Progress | undefined => {
   const total = at(raw, "total");
@@ -106,12 +105,17 @@ const readResult = (raw: unknown): Result | undefined => {
     !isOutcome(outcome) ||
     !isWhole(endedAt) ||
     typeof seen !== "boolean" ||
-    retryAt === undefined ||
-    !isLock(retryAt, outcome, endedAt)
+    retryAt === undefined
   ) {
     return undefined;
   }
-  return { ...progress, outcome, endedAt, retryAt, seen };
+  if (outcome === "blocked") {
+    if (retryAt !== null && (retryAt < endedAt || retryAt - endedAt > LONGEST_WAIT_MS)) {
+      return undefined;
+    }
+    return { ...progress, outcome, endedAt, retryAt, seen };
+  }
+  return retryAt === null ? { ...progress, outcome, endedAt, retryAt, seen } : undefined;
 };
 
 const readRun = (raw: unknown): Run | undefined => {
@@ -138,12 +142,12 @@ const readRun = (raw: unknown): Run | undefined => {
 const takeNewestMarks = (
   values: readonly unknown[],
   limit: number,
-  excluded: ReadonlySet<string>,
-): string[] => {
-  const kept: string[] = [];
+  excluded: ReadonlySet<Mark>,
+): Mark[] => {
+  const kept: Mark[] = [];
   const seen = new Set(excluded);
   for (let index = values.length - 1; index >= 0 && kept.length < limit; index -= 1) {
-    const value = values[index];
+    const value = values.at(index);
     if (isMark(value) && !seen.has(value)) {
       seen.add(value);
       kept.unshift(value);
@@ -159,16 +163,16 @@ const boundSweep = (rawSweep: readonly unknown[], rawResweep: readonly unknown[]
 };
 
 export const withSweep = (
-  sweep: readonly string[],
-  resweep: readonly string[],
-  mark: string,
+  sweep: readonly Mark[],
+  resweep: readonly Mark[],
+  mark: Mark,
 ): SweepBuckets => boundSweep([...sweep, mark], resweep);
 
 export const advanceSweep = (
-  sweep: readonly string[],
-  resweep: readonly string[],
-  sweptSweep: readonly string[],
-  sweptResweep: readonly string[],
+  sweep: readonly Mark[],
+  resweep: readonly Mark[],
+  sweptSweep: readonly Mark[],
+  sweptResweep: readonly Mark[],
 ): SweepBuckets => {
   const remainingSweep = sweep.filter((mark) => !sweptSweep.includes(mark));
   const promoted = sweep.filter((mark) => sweptSweep.includes(mark));
@@ -201,18 +205,24 @@ const NO_BADGE: Badge = { text: "", color: GRAY };
 const CHECK: Badge = { text: "✓", color: GREEN };
 const ALERT: Badge = { text: "!", color: RED };
 
-const resultBadges: Record<Outcome, Badge> = {
-  done: CHECK,
-  nothingToClip: CHECK,
-  cardFull: { text: "Full", color: INK },
-  stopped: NO_BADGE,
-  needsSignIn: ALERT,
-  blocked: ALERT,
-  tabClosed: ALERT,
-  outdated: ALERT,
-  failing: ALERT,
-  noContext: ALERT,
-  interrupted: ALERT,
+const badgeForOutcome = (outcome: Outcome): Badge => {
+  switch (outcome) {
+    case "done":
+    case "nothingToClip":
+      return CHECK;
+    case "cardFull":
+      return { text: "Full", color: INK };
+    case "stopped":
+      return NO_BADGE;
+    case "needsSignIn":
+    case "blocked":
+    case "tabClosed":
+    case "outdated":
+    case "failing":
+    case "noContext":
+    case "interrupted":
+      return ALERT;
+  }
 };
 
 export const badge = ({ run, last }: Stored): Badge => {
@@ -222,5 +232,5 @@ export const badge = ({ run, last }: Stored): Badge => {
   if (run) {
     return { text: "...", color: GRAY };
   }
-  return last && !last.seen ? resultBadges[last.outcome] : NO_BADGE;
+  return last && !last.seen ? badgeForOutcome(last.outcome) : NO_BADGE;
 };

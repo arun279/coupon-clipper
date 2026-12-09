@@ -3,8 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   type ClipReply,
   type Coupon,
+  type CouponId,
   classifyClip,
   clipRequest,
+  isCouponId,
   listRequest,
   preferencesRequest,
   type Reply,
@@ -15,6 +17,7 @@ import {
   selectCoupons,
   totalsRequest,
 } from "../src/kroger.ts";
+import { toCouponId } from "./brands.ts";
 import {
   clipReply,
   html,
@@ -379,8 +382,11 @@ describe("requests", () => {
     });
   });
 
-  it("builds a single-coupon clip POST with the exact coupon id", () => {
-    expect(clipRequest(headers, 'id"with quote')).toEqual({
+  it("builds a single-coupon clip POST with the exact branded coupon id", () => {
+    expect(isCouponId("")).toBe(false);
+    expect(isCouponId("abc")).toBe(true);
+    const id: CouponId = toCouponId('id"with quote');
+    expect(clipRequest(headers, id)).toEqual({
       method: "POST",
       path: "/atlas/v1/savings-coupons/v1/clip-unclip",
       headers,
@@ -391,7 +397,7 @@ describe("requests", () => {
 
 describe("selectCoupons", () => {
   const couponArb: fc.Arbitrary<Coupon> = fc.record({
-    id: fc.constantFrom("a", "b", "c", "d", "e", "f"),
+    id: fc.constantFrom("a", "b", "c", "d", "e", "f").map(toCouponId),
     addedToCard: fc.boolean(),
     canBeAddedToCard: fc.boolean(),
     boostOnly: fc.boolean(),
@@ -422,29 +428,39 @@ describe("selectCoupons", () => {
   });
 
   it("handles duplicate ids by honoring only the first occurrence", () => {
-    const first: Coupon = { id: "x", addedToCard: true, canBeAddedToCard: true, boostOnly: false };
-    const later: Coupon = { id: "x", addedToCard: false, canBeAddedToCard: true, boostOnly: false };
+    const first: Coupon = {
+      id: toCouponId("x"),
+      addedToCard: true,
+      canBeAddedToCard: true,
+      boostOnly: false,
+    };
+    const later: Coupon = {
+      id: toCouponId("x"),
+      addedToCard: false,
+      canBeAddedToCard: true,
+      boostOnly: false,
+    };
     expect(selectCoupons([first, later])).toEqual({ eligible: [], boostSkipped: 0 });
     const boostFirst: Coupon = {
-      id: "b",
+      id: toCouponId("b"),
       addedToCard: false,
       canBeAddedToCard: true,
       boostOnly: true,
     };
     const boostDup: Coupon = {
-      id: "b",
+      id: toCouponId("b"),
       addedToCard: false,
       canBeAddedToCard: true,
       boostOnly: true,
     };
     const blockedBoost: Coupon = {
-      id: "u",
+      id: toCouponId("u"),
       addedToCard: false,
       canBeAddedToCard: false,
       boostOnly: true,
     };
     const addedBoost: Coupon = {
-      id: "a",
+      id: toCouponId("a"),
       addedToCard: true,
       canBeAddedToCard: true,
       boostOnly: true,

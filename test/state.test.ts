@@ -247,7 +247,10 @@ describe("sweep lifecycle", () => {
         fc.uniqueArray(markArb, { minLength: 1, maxLength: 10 }),
         fc.integer({ min: 0, max: 9 }),
         (marks, splitRaw) => {
-          const [mark = "", ...rest] = marks;
+          const [mark, ...rest] = marks;
+          if (mark === undefined) {
+            return;
+          }
           const split = Math.min(splitRaw, rest.length);
           const sweep = rest.slice(0, split);
           const resweep = rest.slice(split);

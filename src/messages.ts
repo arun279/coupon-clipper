@@ -1,6 +1,11 @@
 import { isObject, isWhole } from "./shape.ts";
 
-export type Message = { type: "hello" } | { type: "clip"; windowId: number } | { type: "stop" };
+declare const windowIdBrand: unique symbol;
+export type WindowId = number & { readonly [windowIdBrand]: "WindowId" };
+
+export const isWindowId = (value: unknown): value is WindowId => isWhole(value);
+
+export type Message = { type: "hello" } | { type: "clip"; windowId: WindowId } | { type: "stop" };
 
 export const parseMessage = (payload: unknown): Message | undefined => {
   if (!isObject(payload)) {
@@ -11,5 +16,5 @@ export const parseMessage = (payload: unknown): Message | undefined => {
   if ((type === "hello" || type === "stop") && fields === 1) {
     return { type };
   }
-  return type === "clip" && fields === 2 && isWhole(windowId) ? { type, windowId } : undefined;
+  return type === "clip" && fields === 2 && isWindowId(windowId) ? { type, windowId } : undefined;
 };

@@ -12,7 +12,7 @@ CONSTANTS
     DisabledScenarios
 
 ASSUME
-    /\ Coupons \in 1..3
+    /\ Coupons \in 1..4
     /\ MaxInFlight \in 1..2
     /\ RefuseLimit \in 1..3
     /\ MaxKills \in Nat
@@ -90,6 +90,7 @@ IdleWorker == [
     reconcilePhase |-> "none",
     alarmPhase |-> "none",
     pendingSettle |-> FALSE,
+    pendingOutcome |-> "none",
     sweepSnapshot |-> {},
     quietTicks |-> 0
 ]
@@ -113,6 +114,7 @@ EmptyInbox == [hello |-> FALSE, clip |-> 0, stop |-> FALSE]
 
 CleanAudit == [
     sawRefusal |-> FALSE,
+    refusalWriteFailed |-> FALSE,
     hidRefusal |-> FALSE,
     closedUserTab |-> FALSE,
     rescuedHealthy |-> FALSE,
@@ -171,11 +173,13 @@ TypeOK ==
     /\ sweepMarks \subseteq {"sweep", "sweeping"}
     /\ resweepMarks \subseteq {"resweep", "resweeping"}
     /\ alarmArmed \in BOOLEAN
-    /\ DOMAIN worker = {"up", "reconcilePhase", "alarmPhase", "pendingSettle", "sweepSnapshot", "quietTicks"}
+    /\ DOMAIN worker = {"up", "reconcilePhase", "alarmPhase", "pendingSettle", "pendingOutcome", "sweepSnapshot", "quietTicks"}
     /\ worker.up \in BOOLEAN
     /\ worker.reconcilePhase \in ReconcilePhases
     /\ worker.alarmPhase \in AlarmPhases
     /\ worker.pendingSettle \in BOOLEAN
+    /\ worker.pendingOutcome \in Outcomes \cup {"none"}
+    /\ ~worker.pendingSettle => worker.pendingOutcome = "none"
     /\ worker.sweepSnapshot \subseteq Tabs
     /\ (worker.reconcilePhase # "remove" /\ worker.alarmPhase \notin {"rescueRemove", "sweepRemove"}) => worker.sweepSnapshot = {}
     /\ worker.quietTicks \in 0..2
@@ -208,10 +212,11 @@ TypeOK ==
     /\ faults \in 0..MaxFaults
     /\ stopPressed \in BOOLEAN
     /\ DOMAIN audit = {
-         "sawRefusal", "hidRefusal", "closedUserTab", "rescuedHealthy",
+         "sawRefusal", "refusalWriteFailed", "hidRefusal", "closedUserTab", "rescuedHealthy",
          "stopDelivered", "stopPersisted", "haltSeen", "refusedSeq", "blockedCooldown"
        }
     /\ audit.sawRefusal \in BOOLEAN
+    /\ audit.refusalWriteFailed \in BOOLEAN
     /\ audit.hidRefusal \in BOOLEAN
     /\ audit.closedUserTab \in BOOLEAN
     /\ audit.rescuedHealthy \in BOOLEAN

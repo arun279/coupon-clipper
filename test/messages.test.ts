@@ -1,8 +1,9 @@
 import fc from "fast-check";
-import { describe, expect, it } from "vitest";
-import { parseMessage } from "../src/messages.ts";
+import { describe, expect, expectTypeOf, it } from "vitest";
+import { parseMessage, type WindowId } from "../src/messages.ts";
+import { toWindowId } from "./brands.ts";
 
-const windowId = fc.integer({ min: 0, max: Number.MAX_SAFE_INTEGER });
+const windowId = fc.integer({ min: 0, max: Number.MAX_SAFE_INTEGER }).map(toWindowId);
 const messages = fc.oneof(
   fc.constant({ type: "hello" }),
   fc.constant({ type: "stop" }),
@@ -10,7 +11,8 @@ const messages = fc.oneof(
 );
 
 describe("parseMessage", () => {
-  it("accepts the three messages the popup sends", () => {
+  it("accepts the three messages the popup sends and brands WindowId nominally", () => {
+    expectTypeOf<number>().not.toExtend<WindowId>();
     fc.assert(
       fc.property(messages, (message) => {
         expect(parseMessage(message)).toStrictEqual(message);
