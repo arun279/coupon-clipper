@@ -51,6 +51,8 @@ export interface RunStatePatch {
   readonly outcome?: Result | null;
 }
 
+export type RecordRunResult = "ok" | "armFailed" | "recordFailed";
+
 export interface RunPorts {
   readonly mark: Mark;
   readonly windowId: WindowId;
@@ -61,7 +63,7 @@ export interface RunPorts {
   readonly isStopped: () => boolean;
   readonly isAbandoned: () => boolean;
   readonly onProgress: () => void;
-  readonly recordRun: () => Promise<boolean>;
+  readonly recordRun: () => Promise<RecordRunResult>;
   readonly openTab: (url: string, windowId: WindowId) => Promise<TabId>;
   readonly keepTabAwake: (tabId: TabId) => Promise<"ok" | "closed" | "failed">;
   readonly getTab: (tabId: TabId) => Promise<RunTabInfo | "closed">;
@@ -369,6 +371,7 @@ const runClipPool = async (
     progress: toProgress(counters),
   });
   if (!startedOk) {
+    emit(ports, "DriverLaunchClip");
     return {
       counters: { ...counters, pendingHalt: interruptedHalt() },
       wroteBlockedAhead: false,
@@ -481,7 +484,17 @@ const openAndLand = async (
   if (ports.isStopped()) {
     return { kind: "stopped" };
   }
-  const tabId = await ports.openTab(signinUrl(ports.mark), ports.windowId);
+  let tabId: TabId;
+  try {
+    tabId = await ports.openTab(signinUrl(ports.mark), ports.windowId);
+  } catch {
+    ports.onProgress();
+    if (ports.isAbandoned()) {
+      return { kind: "abandoned" };
+    }
+    emit(ports, "DriverOpen");
+    return { kind: "halt", verdict: interruptedHalt() };
+  }
   state.tabId = tabId;
   ports.onProgress();
   emit(ports, "DriverOpen");
@@ -576,13 +589,19 @@ const finalizeRun = async (ports: RunPorts, state: RunContext, result: Result): 
 };
 
 export const runSession = async (ports: RunPorts): Promise<void> => {
-  const recorded = await ports.recordRun();
-  emit(ports, "DriverRecord");
+  const recordStatus = await ports.recordRun();
   if (ports.isAbandoned()) {
     return;
   }
-  if (!recorded) {
+  if (recordStatus === "armFailed") {
     await ports.clearAlarmIfIdle();
+    return;
+  }
+  emit(ports, "DriverRecord");
+  if (recordStatus !== "ok") {
+    if (await ports.clearAlarmIfIdle()) {
+      emit(ports, "DriverClear");
+    }
     return;
   }
   const state: RunContext = {

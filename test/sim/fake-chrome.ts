@@ -26,6 +26,7 @@ const FAULT_ACTIONS = new Set([
   "DriverCrash",
   "SignInLoadFails",
   "FreezeTab",
+  "TabNavigatesAway",
 ]);
 
 export type BoundaryKind =
@@ -125,7 +126,8 @@ export interface KrogerBehavior {
     readonly specialSavings: Array<{ readonly name: string }>;
   }>;
   prefEmptyOnce: boolean;
-  prefMode: "ok" | "empty" | "failing" | "outdated";
+  prefMode: "ok" | "empty" | "blocked" | "failing" | "outdated";
+  listMode: "ok" | "blocked" | "failing" | "outdated";
   mutateCouponsOnClip: boolean;
   clipMode:
     | "ok"
@@ -170,6 +172,7 @@ export class FakeChrome {
   trace: string[] = [];
   recordedSteps: TraceStep[] = [];
   sawRefusalInCurrentRun = false;
+  refusalWriteFailed = false;
   invariantViolation: Error | null = null;
   beforeBoundary: ((kind: BoundaryKind) => Promise<void> | undefined) | undefined;
   worker: WorkerController;
@@ -212,6 +215,7 @@ export class FakeChrome {
     ],
     prefEmptyOnce: false,
     prefMode: "ok",
+    listMode: "ok",
     mutateCouponsOnClip: false,
     clipMode: "ok",
     clipModes: [],
@@ -225,7 +229,9 @@ export class FakeChrome {
   private nextMarkIndex = 1;
   private nextTimerId = 1;
   private prefCalls = 0;
+  private pendingQueryFault = false;
   private timers: ScheduledTimer[] = [];
+  private browserTimers: ScheduledTimer[] = [];
   private workerUpdatedListeners = new Set<TabUpdatedListener>();
   private workerRemovedListeners = new Set<TabRemovedListener>();
 
@@ -326,6 +332,10 @@ export class FakeChrome {
     if (FAULT_ACTIONS.has(action)) {
       this.faultCount += 1;
     }
+    if (this.pendingQueryFault && action.endsWith("Remove")) {
+      this.pendingQueryFault = false;
+      this.faultCount += 1;
+    }
     if (snapshot !== undefined) {
       this.lastQuietTicks = snapshot.quietTicks;
       this.lastPendingSettle = snapshot.pendingSettle;
@@ -384,6 +394,61 @@ export class FakeChrome {
     this.recordEvent("ResidualUserSignIn");
   }
 
+  userLeavesTab(id: TabId) {
+    const tab = this.tabs.get(id);
+    if (tab === undefined) {
+      return;
+    }
+    tab.active = false;
+    this.recordEvent("UserLeavesTab");
+  }
+
+  thawTab(id: TabId) {
+    const tab = this.tabs.get(id);
+    if (tab === undefined) {
+      return;
+    }
+    tab.frozen = false;
+    this.recordEvent("ThawTab");
+  }
+
+  errorPageReloads(id: TabId) {
+    const tab = this.tabs.get(id);
+    if (tab === undefined) {
+      return;
+    }
+    tab.status = "loading";
+    tab.simLoc = "signin";
+    this.recordEvent("ErrorPageReloads");
+  }
+
+  tabNavigatesAway(id: TabId) {
+    this.updateTab(id, {
+      url: "https://other.example/",
+      status: "complete",
+      simLoc: "away",
+    });
+    this.recordEvent("TabNavigatesAway");
+  }
+
+  goOffline() {
+    this.online = false;
+    for (const timer of this.browserTimers) {
+      timer.cancelled = true;
+    }
+    this.browserTimers = [];
+    for (const tab of this.tabs.values()) {
+      if (this.inferTabLoc(tab) === "connect") {
+        this.updateTab(tab.id, {
+          url: "https://other.example/",
+          status: "complete",
+          simLoc: "away",
+        });
+      }
+    }
+    this.recordEvent("GoOffline");
+  }
+
   private resetWorkerRuntime(action: "KillWorker" | "IdleStop"): WorkerController {
     this.workerUpdatedListeners.clear();
     this.workerRemovedListeners.clear();
@@ -394,8 +459,13 @@ export class FakeChrome {
     this.activeClips = 0;
     this.lastQuietTicks = 0;
     this.lastPendingSettle = false;
-    if (this.sawRefusalInCurrentRun && this.readStored().run?.outcome?.outcome !== "blocked") {
+    if (
+      this.sawRefusalInCurrentRun &&
+      this.refusalWriteFailed &&
+      this.readStored().run?.outcome?.outcome !== "blocked"
+    ) {
       this.sawRefusalInCurrentRun = false;
+      this.refusalWriteFailed = false;
     }
     this.recordEvent(action);
     this.worker = this.spawnWorker();
@@ -438,7 +508,7 @@ export class FakeChrome {
         throw new Error("FakeChrome.advance exceeded step limit");
       }
       stepped = false;
-      const nextTimer = this.timers
+      const nextTimer = [...this.timers, ...this.browserTimers]
         .filter((t) => !t.cancelled && t.dueAt <= target)
         .sort((a, b) => a.dueAt - b.dueAt)[0];
       const alarm = this.alarms.get(ALARM_NAME);
@@ -550,7 +620,7 @@ export class FakeChrome {
     return toMark(`cc-${hex}-0000-4000-8000-000000000000`);
   }
 
-  private schedule(fn: () => void, ms: number): () => void {
+  private scheduleOn(list: ScheduledTimer[], fn: () => void, ms: number): () => void {
     const timer: ScheduledTimer = {
       id: this.nextTimerId,
       dueAt: this.now + Math.max(0, ms),
@@ -558,10 +628,18 @@ export class FakeChrome {
       cancelled: false,
     };
     this.nextTimerId += 1;
-    this.timers.push(timer);
+    list.push(timer);
     return () => {
       timer.cancelled = true;
     };
+  }
+
+  private schedule(fn: () => void, ms: number): () => void {
+    return this.scheduleOn(this.timers, fn, ms);
+  }
+
+  private scheduleBrowser(fn: () => void, ms: number): () => void {
+    return this.scheduleOn(this.browserTimers, fn, ms);
   }
 
   private toWorkerTab(tab: SimTab): WorkerTab {
@@ -586,15 +664,15 @@ export class FakeChrome {
       return;
     }
     const outcome = this.faults.signInOutcome;
-    this.schedule(() => {
-      if (!this.tabs.has(tabId)) {
+    this.scheduleBrowser(() => {
+      if (!this.tabs.has(tabId) || !this.online) {
         return;
       }
       if (outcome === "coupons") {
         this.updateTab(tabId, { url: "https://www.kroger.com/connect-auth", status: "complete" });
         this.recordEvent("SignInLands");
-        this.schedule(() => {
-          if (!this.tabs.has(tabId)) {
+        this.scheduleBrowser(() => {
+          if (!this.tabs.has(tabId) || !this.online) {
             return;
           }
           this.updateTab(tabId, {
@@ -633,7 +711,10 @@ export class FakeChrome {
     if (this.kroger.prefMode === "outdated") {
       return json(404, { error: "moved" });
     }
-    if (this.kroger.clipMode === "blocked" && this.faults.signInOutcome === "otherKroger") {
+    if (
+      this.kroger.prefMode === "blocked" ||
+      (this.kroger.clipMode === "blocked" && this.faults.signInOutcome === "otherKroger")
+    ) {
       this.sawRefusalInCurrentRun = true;
       return json(429, {}, this.kroger.retryAfter);
     }
@@ -656,32 +737,44 @@ export class FakeChrome {
     }
   }
 
+  private respondToList(): Reply {
+    if (this.session !== "in") {
+      return json(401, {});
+    }
+    if (this.kroger.listMode === "blocked") {
+      this.sawRefusalInCurrentRun = true;
+      return json(403, {}, this.kroger.retryAfter);
+    }
+    if (this.kroger.listMode === "failing" || this.kroger.prefMode === "failing") {
+      return json(503, {});
+    }
+    if (this.kroger.listMode === "outdated" || this.kroger.prefMode === "outdated") {
+      return json(404, { error: "moved" });
+    }
+    return json(200, listBody(this.kroger.coupons, false));
+  }
+
+  private respondToTotals(): Reply {
+    if (this.kroger.totalsBlocked) {
+      this.sawRefusalInCurrentRun = true;
+      return json(403, {}, this.kroger.retryAfter);
+    }
+    if (this.session !== "in") {
+      return json(401, {});
+    }
+    return json(200, listBody([], false));
+  }
+
   private respondToKroger(request: Request): { readonly reply: Reply; readonly clipTag: string } {
     this.requests.push(request);
     if (request.path.includes("/preferences")) {
       return { reply: this.respondToPreferences(), clipTag: "none" };
     }
     if (request.path.includes("page.size=1&")) {
-      if (this.kroger.totalsBlocked) {
-        this.sawRefusalInCurrentRun = true;
-        return { reply: json(403, {}, this.kroger.retryAfter), clipTag: "none" };
-      }
-      if (this.session !== "in") {
-        return { reply: json(401, {}), clipTag: "none" };
-      }
-      return { reply: json(200, listBody([], false)), clipTag: "none" };
+      return { reply: this.respondToTotals(), clipTag: "none" };
     }
     if (request.path.includes("/coupons")) {
-      if (this.session !== "in") {
-        return { reply: json(401, {}), clipTag: "none" };
-      }
-      if (this.kroger.prefMode === "failing") {
-        return { reply: json(503, {}), clipTag: "none" };
-      }
-      if (this.kroger.prefMode === "outdated") {
-        return { reply: json(404, { error: "moved" }), clipTag: "none" };
-      }
-      return { reply: json(200, listBody(this.kroger.coupons, false)), clipTag: "none" };
+      return { reply: this.respondToList(), clipTag: "none" };
     }
     const mode =
       this.session !== "in" ? "signedOut" : (this.kroger.clipModes.shift() ?? this.kroger.clipMode);
@@ -774,8 +867,12 @@ export class FakeChrome {
       if (isClip) {
         this.activeClips -= 1;
       }
-      if (!this.tabs.has(tabId)) {
+      const tabNow = this.tabs.get(tabId);
+      if (tabNow === undefined) {
         return Promise.reject(new Error("Tab closed"));
+      }
+      if (tabNow.url?.startsWith("https://www.kroger.com/") !== true) {
+        return [{ frameId: 0, result: { tag: "offOrigin" } satisfies PageResult }];
       }
       const { reply, clipTag } = this.respondToKroger(request);
       if (isClip) {
@@ -824,6 +921,7 @@ export class FakeChrome {
           get: async (key) => {
             if (this.faults.failStorageGets > 0) {
               this.faults.failStorageGets -= 1;
+              this.faultCount += 1;
               throw new Error("storage.get failed");
             }
             const raw = this.storage.get(key);
@@ -835,6 +933,12 @@ export class FakeChrome {
             if (this.faults.failStorageSets > 0) {
               this.faults.failStorageSets -= 1;
               this.faultCount += 1;
+              if (
+                this.sawRefusalInCurrentRun &&
+                this.readStored().run?.outcome?.outcome !== "blocked"
+              ) {
+                this.refusalWriteFailed = true;
+              }
               throw new Error("storage.set failed");
             }
             for (const [key, value] of Object.entries(items)) {
@@ -843,6 +947,9 @@ export class FakeChrome {
                 this.maxStoredBytes = Math.max(this.maxStoredBytes, Buffer.byteLength(serialized));
               }
               this.storage.set(key, JSON.parse(serialized));
+            }
+            if (this.readStored().run?.outcome?.outcome === "blocked") {
+              this.refusalWriteFailed = false;
             }
             this.recordInvariantCheck();
           },
@@ -864,6 +971,7 @@ export class FakeChrome {
           await this.takeGate("alarmCreateGate");
           if (this.faults.failAlarmCreates > 0) {
             this.faults.failAlarmCreates -= 1;
+            this.faultCount += 1;
             throw new Error("alarms.create failed");
           }
           this.alarms.set(name, {
@@ -886,7 +994,9 @@ export class FakeChrome {
           this.tabCreateCalls.push({ active, windowId });
           if (this.faults.failTabCreates > 0) {
             this.faults.failTabCreates -= 1;
-            this.faultCount += 1;
+            if (windowId === undefined) {
+              this.faultCount += 1;
+            }
             throw new Error(windowId === undefined ? "tabs.create failed" : "window gone");
           }
           if (this.faults.missingTabIdOnCreate) {
@@ -958,6 +1068,7 @@ export class FakeChrome {
           await this.takeGate("tabQueryGate");
           if (this.faults.failTabQueries > 0) {
             this.faults.failTabQueries -= 1;
+            this.pendingQueryFault = true;
             throw new Error("tabs.query failed");
           }
           if (queryInfo.url !== "https://www.kroger.com/*") {
@@ -1028,6 +1139,7 @@ export class FakeChrome {
         ? (action, snapshot) => {
             if (action === "DriverRecord") {
               this.sawRefusalInCurrentRun = false;
+              this.refusalWriteFailed = false;
             }
             this.trace.push(action);
             this.recordEvent(action, "none", snapshot);

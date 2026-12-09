@@ -113,6 +113,7 @@ EmptyInbox == [hello |-> FALSE, clip |-> 0, stop |-> FALSE]
 
 CleanAudit == [
     sawRefusal |-> FALSE,
+    refusalWriteFailed |-> FALSE,
     hidRefusal |-> FALSE,
     closedUserTab |-> FALSE,
     rescuedHealthy |-> FALSE,
@@ -208,10 +209,11 @@ TypeOK ==
     /\ faults \in 0..MaxFaults
     /\ stopPressed \in BOOLEAN
     /\ DOMAIN audit = {
-         "sawRefusal", "hidRefusal", "closedUserTab", "rescuedHealthy",
+         "sawRefusal", "refusalWriteFailed", "hidRefusal", "closedUserTab", "rescuedHealthy",
          "stopDelivered", "stopPersisted", "haltSeen", "refusedSeq", "blockedCooldown"
        }
     /\ audit.sawRefusal \in BOOLEAN
+    /\ audit.refusalWriteFailed \in BOOLEAN
     /\ audit.hidRefusal \in BOOLEAN
     /\ audit.closedUserTab \in BOOLEAN
     /\ audit.rescuedHealthy \in BOOLEAN

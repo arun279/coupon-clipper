@@ -1,11 +1,11 @@
 import type { NamedTrace } from "../../scripts/trace-format.ts";
 import { toWindowId } from "../brands.ts";
-import { createGate, FakeChrome, POPUP_URL } from "./fake-chrome.ts";
+import { collectDstTraces } from "./dst-traces.ts";
+import { type BoundaryKind, createGate, FakeChrome, POPUP_URL } from "./fake-chrome.ts";
 
 const WIN = toWindowId(1);
 
 const boot = async (sim: FakeChrome) => {
-  sim.recordEvent("WakeWorker");
   await sim.worker.startup();
 };
 
@@ -36,11 +36,10 @@ const killAndReopen = async (sim: FakeChrome) => {
   sim.killWorker();
   sim.recordEvent("PopupClose");
   sim.recordEvent("PopupOpen");
-  sim.recordEvent("WakeWorker");
   await sim.worker.onMessage({ type: "hello" }, POPUP_URL);
 };
 
-const traceOf = (name: string, sim: FakeChrome): NamedTrace => {
+export const traceOf = (name: string, sim: FakeChrome): NamedTrace => {
   sim.assertInvariants();
   const stored = sim.readStored();
   if (
@@ -59,6 +58,51 @@ const traceOf = (name: string, sim: FakeChrome): NamedTrace => {
   };
 };
 
+const startWaitingOnSignin = async (clipDelayMs = 0): Promise<FakeChrome> => {
+  const sim = await bootOpen(2, clipDelayMs);
+  sim.faults.autoRedirectDelayMs = null;
+  await pressClip(sim);
+  await sim.flushMicrotasks();
+  return sim;
+};
+
+const runWithBoundary = async (
+  name: string,
+  target: BoundaryKind,
+  clipDelayMs: number,
+  advanceMs: number,
+  onBoundary: (sim: FakeChrome) => void,
+): Promise<NamedTrace> => {
+  const sim = await bootOpen(2, clipDelayMs);
+  sim.beforeBoundary = (kind) => {
+    if (kind === target) {
+      onBoundary(sim);
+    }
+    return undefined;
+  };
+  await pressClip(sim);
+  await sim.advance(advanceMs);
+  return traceOf(name, sim);
+};
+
+const startGatedRecord = async () => {
+  const sim = await bootOpen(2, 0);
+  const recordGate = createGate();
+  sim.faults.storageSetGate = recordGate.promise;
+  sim.recordEvent("PressClip");
+  const clipPromise = sim.worker.onMessage({ type: "clip", windowId: WIN }, POPUP_URL);
+  await sim.flushMicrotasks();
+  return { sim, recordGate, clipPromise };
+};
+
+const startMidClipStop = async (): Promise<FakeChrome> => {
+  const sim = await bootOpen(2, 100);
+  await pressClip(sim);
+  await sim.advance(120);
+  await pressStop(sim);
+  return sim;
+};
+
 const scenarioHappyPath = async (): Promise<NamedTrace> => {
   const sim = await bootOpen(2, 20);
   await pressClip(sim);
@@ -67,10 +111,7 @@ const scenarioHappyPath = async (): Promise<NamedTrace> => {
 };
 
 const scenarioStopMidClip = async (): Promise<NamedTrace> => {
-  const sim = await bootOpen(2, 100);
-  await pressClip(sim);
-  await sim.advance(120);
-  await pressStop(sim);
+  const sim = await startMidClipStop();
   await sim.advance(200);
   return traceOf("stop_mid_clip", sim);
 };
@@ -101,18 +142,25 @@ const scenarioBlockedKillAndLock = async (): Promise<NamedTrace> => {
 };
 
 const scenarioKillMidConnectSweep = async (): Promise<NamedTrace> => {
-  const sim = await bootOpen(2, 0);
-  sim.faults.autoRedirectDelayMs = 50;
-  await pressClip(sim);
-  await sim.advance(60);
+  const sim = await startWaitingOnSignin(0);
   const [strayId] = [...sim.tabs.keys()];
   const mark = sim.readStored().run?.mark;
+  if (strayId !== undefined) {
+    sim.updateTab(strayId, {
+      url: "https://www.kroger.com/connect-auth",
+      status: "complete",
+      simLoc: "connect",
+    });
+    sim.recordEvent("SignInLands");
+    await sim.flushMicrotasks();
+  }
   await killAndReopen(sim);
   await sim.advance(30_000);
   if (strayId !== undefined && mark !== undefined) {
     sim.updateTab(strayId, {
       url: `https://www.kroger.com/savings/cl/coupons/#${mark}`,
       status: "complete",
+      simLoc: "coupons",
     });
     sim.recordEvent("ConnectAuthLands");
   }
@@ -152,6 +200,15 @@ const scenarioPendingSettleRecovery = async (): Promise<NamedTrace> => {
   await openPopup(sim);
   await sim.advance(60_000);
   return traceOf("pending_settle_recovery", sim);
+};
+
+const scenarioPendingSettleAlarmRescue = async (): Promise<NamedTrace> => {
+  const { sim, release } = await runToRemoveGate();
+  sim.faults.failStorageSets = 1;
+  release();
+  await sim.flushMicrotasks();
+  await sim.advance(95_000);
+  return traceOf("pending_settle_alarm_rescue", sim);
 };
 
 const scenarioThreeRefusedFailing = async (): Promise<NamedTrace> => {
@@ -222,10 +279,7 @@ const scenarioDrainHaltOrder = async (
 };
 
 const scenarioSigninDeadline = async (): Promise<NamedTrace> => {
-  const sim = await bootOpen(2, 0);
-  sim.faults.autoRedirectDelayMs = null;
-  await pressClip(sim);
-  await sim.flushMicrotasks();
+  const sim = await startWaitingOnSignin(0);
   const [tab] = [...sim.tabs.values()];
   if (tab === undefined) {
     throw new Error("expected open extension tab before FreezeTab");
@@ -245,12 +299,8 @@ const scenarioSigninLoadFails = async (): Promise<NamedTrace> => {
 };
 
 const scenarioGoOfflineAndRecover = async (): Promise<NamedTrace> => {
-  const sim = await bootOpen(2, 20);
-  sim.faults.autoRedirectDelayMs = null;
-  await pressClip(sim);
-  await sim.flushMicrotasks();
-  sim.online = false;
-  sim.recordEvent("GoOffline");
+  const sim = await startWaitingOnSignin(20);
+  sim.goOffline();
   await sim.advance(1_200);
   sim.online = true;
   sim.recordEvent("GoOnline");
@@ -285,23 +335,14 @@ const scenarioJoinAndIdleStop = async (): Promise<NamedTrace> => {
   sim.recordEvent("PopupClose");
   sim.idleStopWorker();
   sim.recordEvent("PopupOpen");
-  sim.recordEvent("WakeWorker");
   await sim.worker.onMessage({ type: "hello" }, POPUP_URL);
   return traceOf("join_and_idle_stop", sim);
 };
 
-const scenarioDecideWriteFailSettlesDone = async (): Promise<NamedTrace> => {
-  const sim = await bootOpen(2, 20);
-  sim.beforeBoundary = (kind) => {
-    if (kind === "totals") {
-      sim.faults.failStorageSets = 1;
-    }
-    return undefined;
-  };
-  await pressClip(sim);
-  await sim.advance(300);
-  return traceOf("decide_write_fail_settles_done", sim);
-};
+const scenarioDecideWriteFailSettlesDone = (): Promise<NamedTrace> =>
+  runWithBoundary("decide_write_fail_settles_done", "totals", 20, 300, (sim) => {
+    sim.faults.failStorageSets = 1;
+  });
 
 const scenarioKillBeforeDecide = async (): Promise<NamedTrace> => {
   const sim = await bootOpen(2, 20);
@@ -357,6 +398,236 @@ const scenarioResidualUserSigninSkipActive = async (): Promise<NamedTrace> => {
   return traceOf("residual_user_signin_skip_active", sim);
 };
 
+const scenarioBlockedOnContext = (failWriteAhead = false): Promise<NamedTrace> =>
+  runWithBoundary(
+    failWriteAhead ? "blocked_context_write_fail" : "blocked_on_context",
+    "pref",
+    0,
+    200,
+    (sim) => {
+      sim.kroger.prefMode = "blocked";
+      if (failWriteAhead) {
+        sim.faults.failStorageSets = 1;
+      }
+      sim.recordEvent("KrogerChanges");
+    },
+  );
+
+const scenarioBlockedOnList = (): Promise<NamedTrace> =>
+  runWithBoundary("blocked_on_list", "list", 0, 200, (sim) => {
+    sim.kroger.listMode = "blocked";
+    sim.recordEvent("KrogerChanges");
+  });
+
+const scenarioBlockedOnTotals = (): Promise<NamedTrace> =>
+  runWithBoundary("blocked_on_totals", "totals", 20, 300, (sim) => {
+    sim.kroger.totalsBlocked = true;
+    sim.recordEvent("KrogerChanges");
+  });
+
+const scenarioBlockedOnPollOtherKroger = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(2, 0);
+  sim.faults.signInOutcome = "otherKroger";
+  await pressClip(sim);
+  sim.recordEvent("KrogerChanges");
+  await sim.advance(200);
+  return traceOf("blocked_on_poll_other_kroger", sim);
+};
+
+const scenarioBlockedProbeWriteFail = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(2, 0);
+  sim.faults.signInOutcome = "refused";
+  sim.beforeBoundary = (kind) => {
+    if (kind === "probe") {
+      sim.faults.failStorageSets = 1;
+    }
+    return undefined;
+  };
+  await pressClip(sim);
+  sim.recordEvent("KrogerChanges");
+  await sim.advance(200);
+  return traceOf("blocked_probe_write_fail", sim);
+};
+
+const scenarioStopDuringSigninWait = async (): Promise<NamedTrace> => {
+  const sim = await startWaitingOnSignin(0);
+  await pressStop(sim);
+  await sim.advance(200);
+  return traceOf("stop_during_signin_wait", sim);
+};
+
+const scenarioStopThenKill = async (): Promise<NamedTrace> => {
+  const sim = await startMidClipStop();
+  await killAndReopen(sim);
+  await sim.advance(65_000);
+  return traceOf("stop_then_kill", sim);
+};
+
+const scenarioRecordWriteFail = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(2, 0);
+  sim.faults.failStorageSets = 1;
+  await pressClip(sim);
+  await sim.advance(100);
+  return traceOf("record_write_fail", sim);
+};
+
+const scenarioAlarmCreateFail = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(2, 0);
+  sim.faults.failAlarmCreates = 1;
+  await pressClip(sim);
+  await sim.advance(100);
+  return traceOf("alarm_create_fail", sim);
+};
+
+const scenarioKillBeforeRecordAlarmWake = async (): Promise<NamedTrace> => {
+  const { sim } = await startGatedRecord();
+  sim.killWorker();
+  await sim.advance(35_000);
+  return traceOf("kill_before_record_alarm_wake", sim);
+};
+
+const scenarioTabCreateFail = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(2, 0);
+  sim.faults.failTabCreates = 2;
+  await pressClip(sim);
+  await sim.advance(100);
+  return traceOf("tab_create_fail", sim);
+};
+
+const scenarioTabClosedDuringKeep = (): Promise<NamedTrace> =>
+  runWithBoundary("tab_closed_during_keep", "tabUpdate", 0, 100, (sim) => {
+    const [tabId] = [...sim.tabs.keys()];
+    if (tabId !== undefined) {
+      sim.userCloseTab(tabId);
+    }
+  });
+
+const scenarioClipStartWriteFail = (): Promise<NamedTrace> =>
+  runWithBoundary("clip_start_write_fail", "list", 0, 200, (sim) => {
+    sim.faults.failStorageSets = 1;
+  });
+
+const scenarioProgressWriteFail = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(1, 0);
+  sim.kroger.clipDelays = [300, 300, 300];
+  let firstClip = true;
+  sim.beforeBoundary = (kind) => {
+    if (kind === "clip" && firstClip) {
+      firstClip = false;
+      sim.faults.failStorageSets = 1;
+    }
+    return undefined;
+  };
+  await pressClip(sim);
+  await sim.advance(1_000);
+  return traceOf("progress_write_fail", sim);
+};
+
+const scenarioSweepQueryFail = async (): Promise<NamedTrace> => {
+  const { sim, release } = await runToRemoveGate();
+  sim.faults.failTabRemoves = 1;
+  sim.faults.failTabQueries = 1;
+  release();
+  await sim.flushMicrotasks();
+  await sim.advance(100_000);
+  return traceOf("sweep_query_fail", sim);
+};
+
+const scenarioStorageGetFailOnBoot = async (): Promise<NamedTrace> => {
+  const sim = new FakeChrome(2);
+  sim.faults.failStorageGets = 1;
+  await boot(sim);
+  await sim.advance(35_000);
+  return traceOf("storage_get_fail_on_boot", sim);
+};
+
+const scenarioTabNavigatesAway = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(2, 0);
+  sim.beforeBoundary = (kind) => {
+    if (kind === "pref") {
+      const [tabId] = [...sim.tabs.keys()];
+      if (tabId !== undefined) {
+        sim.tabNavigatesAway(tabId);
+      }
+    }
+    return undefined;
+  };
+  await pressClip(sim);
+  await sim.advance(200);
+  return traceOf("tab_navigates_away", sim);
+};
+
+const scenarioErrorPageReloads = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(2, 20);
+  sim.faults.autoRedirectDelayMs = null;
+  const keepGate = createGate();
+  sim.beforeBoundary = (kind) => (kind === "tabUpdate" ? keepGate.promise : undefined);
+  await pressClip(sim);
+  await sim.flushMicrotasks();
+  const [tabId] = [...sim.tabs.keys()];
+  const mark = sim.readStored().run?.mark;
+  if (tabId === undefined || mark === undefined) {
+    throw new Error("expected extension tab and mark before SignInLoadFails");
+  }
+  sim.updateTab(tabId, { status: "complete", simLoc: "errorPage" });
+  sim.recordEvent("SignInLoadFails");
+  sim.errorPageReloads(tabId);
+  keepGate.release();
+  await sim.flushMicrotasks();
+  sim.updateTab(tabId, {
+    url: "https://www.kroger.com/connect-auth",
+    status: "complete",
+    simLoc: "connect",
+  });
+  sim.recordEvent("SignInLands");
+  await sim.flushMicrotasks();
+  sim.updateTab(tabId, {
+    url: `https://www.kroger.com/savings/cl/coupons/#${mark}`,
+    status: "complete",
+    simLoc: "coupons",
+  });
+  sim.recordEvent("ConnectAuthLands");
+  await sim.advance(300);
+  return traceOf("error_page_reloads", sim);
+};
+
+const scenarioThawTabLands = async (): Promise<NamedTrace> => {
+  const sim = await startWaitingOnSignin(20);
+  const [tab] = [...sim.tabs.values()];
+  const mark = sim.readStored().run?.mark;
+  if (tab === undefined || mark === undefined) {
+    throw new Error("expected extension tab and mark before FreezeTab");
+  }
+  tab.frozen = true;
+  sim.recordEvent("FreezeTab");
+  sim.thawTab(tab.id);
+  sim.updateTab(tab.id, {
+    url: "https://www.kroger.com/connect-auth",
+    status: "complete",
+    simLoc: "connect",
+  });
+  sim.recordEvent("SignInLands");
+  await sim.flushMicrotasks();
+  sim.updateTab(tab.id, {
+    url: `https://www.kroger.com/savings/cl/coupons/#${mark}`,
+    status: "complete",
+    simLoc: "coupons",
+  });
+  sim.recordEvent("ConnectAuthLands");
+  await sim.advance(300);
+  return traceOf("thaw_tab_lands", sim);
+};
+
+const scenarioUserLeavesTab = async (): Promise<NamedTrace> => {
+  const sim = await bootOpen(2, 20);
+  const userTab = sim.addUserTab("https://www.kroger.com/savings/cl/coupons/", true);
+  sim.recordEvent("UserOpensTab");
+  sim.userLeavesTab(userTab);
+  await pressClip(sim);
+  await sim.advance(300);
+  return traceOf("user_leaves_tab", sim);
+};
+
 export const collectCodeTraces = async (): Promise<readonly NamedTrace[]> => [
   await scenarioHappyPath(),
   await scenarioStopMidClip(),
@@ -364,6 +635,7 @@ export const collectCodeTraces = async (): Promise<readonly NamedTrace[]> => [
   await scenarioKillMidConnectSweep(),
   await scenarioWatchdogRescue(),
   await scenarioPendingSettleRecovery(),
+  await scenarioPendingSettleAlarmRescue(),
   await scenarioThreeRefusedFailing(),
   await scenarioSigninProbeBlocked(),
   await scenarioProgressResetsQuiet(),
@@ -380,4 +652,26 @@ export const collectCodeTraces = async (): Promise<readonly NamedTrace[]> => [
   await scenarioKillBeforeDecide(),
   await scenarioStopWriteFailKill(),
   await scenarioResidualUserSigninSkipActive(),
+  await scenarioBlockedOnContext(false),
+  await scenarioBlockedOnContext(true),
+  await scenarioBlockedOnList(),
+  await scenarioBlockedOnTotals(),
+  await scenarioBlockedOnPollOtherKroger(),
+  await scenarioBlockedProbeWriteFail(),
+  await scenarioStopDuringSigninWait(),
+  await scenarioStopThenKill(),
+  await scenarioRecordWriteFail(),
+  await scenarioAlarmCreateFail(),
+  await scenarioKillBeforeRecordAlarmWake(),
+  await scenarioTabCreateFail(),
+  await scenarioTabClosedDuringKeep(),
+  await scenarioClipStartWriteFail(),
+  await scenarioProgressWriteFail(),
+  await scenarioSweepQueryFail(),
+  await scenarioStorageGetFailOnBoot(),
+  await scenarioTabNavigatesAway(),
+  await scenarioErrorPageReloads(),
+  await scenarioThawTabLands(),
+  await scenarioUserLeavesTab(),
+  ...(await collectDstTraces()),
 ];

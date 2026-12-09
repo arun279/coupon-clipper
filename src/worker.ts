@@ -1,6 +1,7 @@
 import { carriesMark, type Mark } from "./marks.ts";
 import { parseMessage, type WindowId } from "./messages.ts";
 import {
+  type RecordRunResult,
   type RunPorts,
   type RunStatePatch,
   type RunTabInfo,
@@ -225,9 +226,17 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
   let lastAlarmAt: number | null = null;
   let quietTicks = 0;
   let activeDriver: ActiveDriver | null = null;
+  let woke = false;
 
   const emit = (action: string) => {
     env.trace?.(action, { quietTicks, pendingSettle: pendingSettle !== null });
+  };
+
+  const markWoke = () => {
+    if (!woke) {
+      woke = true;
+      emit("WakeWorker");
+    }
   };
 
   const paintBadge = async (snapshot: Stored): Promise<void> => {
@@ -291,6 +300,10 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
     try {
       found = await env.browser.tabs.query({ url: krogerOrigin });
     } catch {
+      emit(`${tracePrefix}Query`);
+      if (emitRemove) {
+        emit(`${tracePrefix}Remove`);
+      }
       return false;
     }
     emit(`${tracePrefix}Query`);
@@ -317,15 +330,24 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
 
   const runReconcile = async (): Promise<void> => {
     await env.browser.storage.local.setAccessLevel?.({ accessLevel: "TRUSTED_CONTEXTS" });
-    const raw = await env.browser.storage.local.get(STORAGE_KEY);
+    let raw: Record<string, unknown>;
+    try {
+      raw = await env.browser.storage.local.get(STORAGE_KEY);
+    } catch (error: unknown) {
+      emit("ReconcileGet");
+      throw error;
+    }
     state = parseState(at(raw, STORAGE_KEY));
     if (state.run !== null || hasAnySweep(state)) {
       await armAlarm();
+    } else {
+      await clearAlarmIfIdle();
     }
     emit("ReconcileGet");
     if (state.run !== null) {
       const wrote = await writeOffDeadRun();
       if (!wrote) {
+        emit("ReconcileArm");
         throw new Error("reconcile storage write failed");
       }
     }
@@ -337,6 +359,7 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
   };
 
   const ensureReconciled = async (): Promise<void> => {
+    markWoke();
     if (reconcilePromise === null) {
       reconcilePromise = runReconcile().catch((error: unknown) => {
         reconcilePromise = null;
@@ -411,25 +434,25 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
     }
   };
 
-  const recordForDriver = async (driver: ActiveDriver): Promise<boolean> => {
-    const failRecord = async (): Promise<false> => {
+  const recordForDriver = async (driver: ActiveDriver): Promise<RecordRunResult> => {
+    const failRecord = (outcome: "armFailed" | "recordFailed"): RecordRunResult => {
       if (activeDriver === driver) {
         activeDriver = null;
         quietTicks = 0;
       }
       settleWaiters(driver, false);
-      await clearAlarmIfIdle();
-      return false;
+      return outcome;
     };
     try {
       await armAlarm();
     } catch {
-      return await failRecord();
+      emit("HandleClip");
+      return failRecord("armFailed");
     }
     emit("HandleClip");
     emit("DriverArm");
     if (isAbandoned(driver)) {
-      return false;
+      return "recordFailed";
     }
     const ok = await mutateState((current) =>
       isAbandoned(driver)
@@ -450,9 +473,9 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
       driver.recorded = true;
       quietTicks = 0;
       settleWaiters(driver, true);
-      return true;
+      return "ok";
     }
-    return await failRecord();
+    return failRecord("recordFailed");
   };
 
   const patchRunForDriver = (driver: ActiveDriver, patch: RunStatePatch): Promise<boolean> =>
@@ -592,7 +615,6 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
     const live = activeDriver;
     if (live !== null) {
       live.stop = true;
-      live.wakeWaiter?.();
       await mutateState((current) =>
         current.run !== null && !current.run.stop
           ? { ...current, run: { ...current.run, stop: true } }
@@ -600,6 +622,7 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
       );
     }
     emit("HandleStop");
+    live?.wakeWaiter?.();
     return { ok: true };
   };
 
@@ -643,6 +666,7 @@ export const createWorker = (env: WorkerEnv): WorkerController => {
 
   return {
     startup: async () => {
+      await armAlarm().catch(() => undefined);
       try {
         await ensureReconciled();
       } catch {

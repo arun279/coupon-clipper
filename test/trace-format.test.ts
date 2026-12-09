@@ -3,10 +3,12 @@ import {
   buildNegativeControls,
   buildTraceConfig,
   DEFAULT_REFUSE_LIMIT,
+  EXTERNAL_NEXT_ACTIONS,
   missingTraceActions,
   missingWitnessOutcomes,
   type NamedTrace,
   parseDeclaredTraceActions,
+  parseNextActions,
   parseTlcCounterexample,
   parseWitnesses,
   readTraceActions,
@@ -14,6 +16,7 @@ import {
   renderTraceDataModule,
   type TlcWitness,
   type TraceStep,
+  unaccountedNextActions,
 } from "../scripts/trace-format.ts";
 import { OUTCOMES } from "../src/state.ts";
 
@@ -477,10 +480,11 @@ describe("trace-format", () => {
     }
   });
 
-  it("extracts declared ActionNamed entries, reads trace actions, and reports missing actions", () => {
+  it("extracts declared ActionNamed entries across blank lines, parses Next actions, and reports gaps", () => {
     const traceClipper = [
       "ActionNamed(name) ==",
       '    \\/ (name = "WakeWorker" /\\ WakeWorker)',
+      "",
       '    \\/ (name = "DriverOpen" /\\ DriverOpen)',
       '    \\/ (name = "DriverOpen" /\\ DriverOpen)',
       "",
@@ -488,8 +492,44 @@ describe("trace-format", () => {
     ].join("\n");
     const declared = parseDeclaredTraceActions(traceClipper);
     expect(declared).toEqual(["WakeWorker", "DriverOpen"]);
-    expect(parseDeclaredTraceActions('ActionNamed(name) == name = "OnlyOne"')).toEqual(["OnlyOne"]);
+    expect(parseDeclaredTraceActions('ActionNamed(name) == name = "OnlyOne"\n====')).toEqual([
+      "OnlyOne",
+    ]);
+    expect(parseDeclaredTraceActions('ActionNamed(name) == name = "ToEof"')).toEqual(["ToEof"]);
     expect(parseDeclaredTraceActions("no action block here")).toEqual([]);
+
+    const sampleClipper = [
+      "ReconcileActions == WakeWorker \\/ ReconcileGet \\/ ReconcileArm",
+      "WorldActions ==",
+      "    \\/ \\E t \\in Tabs : SignInLands(t) \\/ SignInLands(t)",
+      "    \\/ GoOffline",
+      "Next ==",
+      "    \\/ WakeWorker \\/ ReconcileActions \\/ MissingActions \\/ WorldActions \\/ PopupTimeout",
+      "BaseFairness == WF_vars(WakeWorker)",
+    ].join("\n");
+    expect(parseNextActions(sampleClipper)).toEqual([
+      "WakeWorker",
+      "ReconcileGet",
+      "ReconcileArm",
+      "SignInLands",
+      "GoOffline",
+      "PopupTimeout",
+    ]);
+    expect(parseNextActions("NoNextHere == TRUE")).toEqual([]);
+    expect(EXTERNAL_NEXT_ACTIONS).toEqual([
+      "PopupTimeout",
+      "ReloadExtension",
+      "DisableExtension",
+      "EnableExtension",
+      "BrowserClose",
+      "BrowserOpen",
+    ]);
+    expect(
+      unaccountedNextActions(["WakeWorker", "PopupTimeout", "GoOffline"], ["WakeWorker"]),
+    ).toEqual(["GoOffline"]);
+    expect(
+      unaccountedNextActions(["WakeWorker", "PopupTimeout"], ["WakeWorker"], EXTERNAL_NEXT_ACTIONS),
+    ).toEqual([]);
 
     const observed = readTraceActions(
       '[action |-> "WakeWorker", storedActive |-> FALSE]\n[action |-> "Other", storedActive |-> TRUE]',

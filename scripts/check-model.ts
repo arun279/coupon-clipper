@@ -31,13 +31,16 @@ import {
   buildNegativeControls,
   buildTraceConfig,
   DEFAULT_REFUSE_LIMIT,
+  EXTERNAL_NEXT_ACTIONS,
   missingTraceActions,
   missingWitnessOutcomes,
   parseDeclaredTraceActions,
+  parseNextActions,
   parseWitnesses,
   readTraceActions,
   readTraceMeta,
   renderTraceDataModule,
+  unaccountedNextActions,
 } from "./trace-format.ts";
 
 const TLA_MODULES = [
@@ -387,6 +390,48 @@ const matchesGroup = (group: string, config: string): boolean => {
   return hasLiveness && (group === "liveness-popup") === POPUP_LIVENESS.has(config);
 };
 
+const checkTraceActionCoverage = (
+  traceDataRaw: string,
+  witnesses: readonly { readonly steps: readonly { readonly action: string }[] }[],
+): boolean => {
+  const nextActions = parseNextActions(clipperSource);
+  const declaredTraceActions = parseDeclaredTraceActions(
+    readFileSync("model/TraceClipper.tla", "utf8"),
+  );
+  const unaccounted = unaccountedNextActions(
+    nextActions,
+    declaredTraceActions,
+    EXTERNAL_NEXT_ACTIONS,
+  );
+  if (nextActions.length === 0 || unaccounted.length > 0) {
+    process.stderr.write(
+      nextActions.length === 0
+        ? "FAIL trace action coverage: no Next actions parsed from model/Clipper.tla\n"
+        : `FAIL trace action coverage: Clipper.tla Next actions missing from ActionNamed and EXTERNAL_NEXT_ACTIONS: ${unaccounted.join(", ")}\n`,
+    );
+    return false;
+  }
+  const observedTraceActions = new Set<string>(readTraceActions(traceDataRaw));
+  for (const witness of witnesses) {
+    for (const step of witness.steps) {
+      observedTraceActions.add(step.action);
+    }
+  }
+  const uncoveredTraceActions = missingTraceActions(declaredTraceActions, observedTraceActions);
+  if (declaredTraceActions.length === 0 || uncoveredTraceActions.length > 0) {
+    process.stderr.write(
+      declaredTraceActions.length === 0
+        ? "FAIL trace action coverage: no ActionNamed entries found in model/TraceClipper.tla\n"
+        : `FAIL trace action coverage: unexercised ActionNamed entries: ${uncoveredTraceActions.join(", ")}\n`,
+    );
+    return false;
+  }
+  process.stdout.write(
+    `ok   trace action coverage: ${String(declaredTraceActions.length)}/${String(nextActions.length)} Next actions exercised (${String(EXTERNAL_NEXT_ACTIONS.length)} external excluded)\n`,
+  );
+  return true;
+};
+
 const runTraceDriftGate = (): boolean => {
   const traceDataRaw = readFileSync("model/TraceData.tla", "utf8");
   const traceMeta = readTraceMeta(traceDataRaw);
@@ -420,27 +465,9 @@ const runTraceDriftGate = (): boolean => {
     process.stderr.write(`FAIL witness drift: missing outcomes ${missing.join(", ")}\n`);
     return false;
   }
-  const declaredTraceActions = parseDeclaredTraceActions(
-    readFileSync("model/TraceClipper.tla", "utf8"),
-  );
-  const observedTraceActions = new Set<string>(readTraceActions(traceDataRaw));
-  for (const witness of witnesses) {
-    for (const step of witness.steps) {
-      observedTraceActions.add(step.action);
-    }
-  }
-  const uncoveredTraceActions = missingTraceActions(declaredTraceActions, observedTraceActions);
-  if (declaredTraceActions.length === 0 || uncoveredTraceActions.length > 0) {
-    process.stderr.write(
-      declaredTraceActions.length === 0
-        ? "FAIL trace action coverage: no ActionNamed entries found in model/TraceClipper.tla\n"
-        : `FAIL trace action coverage: unexercised ActionNamed entries: ${uncoveredTraceActions.join(", ")}\n`,
-    );
+  if (!checkTraceActionCoverage(traceDataRaw, witnesses)) {
     return false;
   }
-  process.stdout.write(
-    `ok   trace action coverage: all ${String(declaredTraceActions.length)} ActionNamed entries exercised\n`,
-  );
 
   const freshWitnesses = generateAllWitnesses(java, jar);
   const freshRaw = `${JSON.stringify(freshWitnesses, null, 2)}\n`;

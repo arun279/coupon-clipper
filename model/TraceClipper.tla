@@ -69,11 +69,15 @@ ActionNamed(name) ==
     \/ (name = "RetryLockExpires" /\ RetryLockExpires)
     \/ (name = "SignInLands" /\ \E t \in Tabs : SignInLands(t))
     \/ (name = "SignInLoadFails" /\ \E t \in Tabs : SignInLoadFails(t))
+    \/ (name = "ErrorPageReloads" /\ \E t \in Tabs : ErrorPageReloads(t))
     \/ (name = "ConnectAuthLands" /\ \E t \in Tabs : ConnectAuthLands(t))
     \/ (name = "FreezeTab" /\ \E t \in Tabs : FreezeTab(t))
+    \/ (name = "ThawTab" /\ \E t \in Tabs : ThawTab(t))
+    \/ (name = "TabNavigatesAway" /\ \E t \in Tabs : TabNavigatesAway(t))
     \/ (name = "ResidualUserSignIn" /\ \E t \in Tabs : ResidualUserSignIn(t))
     \/ (name = "UserClosesTab" /\ \E t \in Tabs : UserClosesTab(t))
     \/ (name = "UserOpensTab" /\ \E t \in Tabs : UserOpensTab(t))
+    \/ (name = "UserLeavesTab" /\ \E t \in Tabs : UserLeavesTab(t))
     \/ (name = "KrogerChanges" /\ \E s \in KrogerStates \ {"ok"} : KrogerChanges(s))
     \/ (name = "KrogerRecovers" /\ KrogerRecovers)
     \/ (name = "SessionLapses" /\ \E s \in {"lapsed", "out"} : SessionLapses(s))
@@ -89,7 +93,7 @@ MatchesObs(obs) ==
     /\ lastOutcome' = obs.lastOutcome
     /\ (sweepMarks' # {}) = obs.sweepNonEmpty
     /\ (resweepMarks' # {}) = obs.resweepNonEmpty
-    /\ ((obs.action = "WakeWorker" /\ installWake) \/ alarmArmed' = obs.alarmArmed)
+    /\ alarmArmed' = obs.alarmArmed
     /\ retryLocked' = obs.retryLocked
     /\ faults' = obs.faults
     /\ ExtTabLoc(tabs') = obs.extTabLoc

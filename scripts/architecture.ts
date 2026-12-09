@@ -230,18 +230,29 @@ const walkExcept = (node: AstNode, ctx: WalkContext, skip: readonly string[]) =>
   }
 };
 
+const forbiddenMemberNames = (): ReadonlySet<string> =>
+  new Set(["constructor", "__proto__", "prototype"]);
+
+const keyNameOf = (node: unknown): string | undefined => {
+  if (isObject(node) && typeof node.name === "string") {
+    return node.name;
+  }
+  return isObject(node) && typeof node.value === "string" ? node.value : undefined;
+};
+
 const walkObjectPattern = (properties: readonly AstNode[], ctx: WalkContext) => {
   for (const prop of properties) {
     if (prop.type === "RestElement") {
       walkPattern(prop.argument, ctx);
     } else {
       if (prop.computed === true) {
+        ctx.violations.push("computed destructuring key is forbidden");
         withWriting(ctx, false, () => walkNode(prop.key, ctx));
-      } else if (
-        isObject(prop.key) &&
-        (prop.key.name === "constructor" || prop.key.value === "constructor")
-      ) {
-        ctx.violations.push("constructor property access is forbidden");
+      } else {
+        const keyName = keyNameOf(prop.key);
+        if (keyName !== undefined && forbiddenMemberNames().has(keyName)) {
+          ctx.violations.push(`${keyName} property access is forbidden`);
+        }
       }
       walkPattern(prop.value, ctx);
     }
@@ -334,12 +345,15 @@ const isMutatingMember = (usage: Usage | undefined): boolean =>
 
 const walkMember = (node: AstNode, usage: Usage | undefined, ctx: WalkContext) => {
   const mutated = ctx.writing || isMutatingMember(usage);
+  if (node.computed === true) {
+    ctx.violations.push("computed property access is forbidden");
+  }
   const member =
     node.computed === false && isObject(node.property) && typeof node.property.name === "string"
       ? node.property.name
       : null;
-  if (member === "constructor") {
-    ctx.violations.push("constructor property access is forbidden");
+  if (member !== null && forbiddenMemberNames().has(member)) {
+    ctx.violations.push(`${member} property access is forbidden`);
   }
   withWriting(ctx, false, () => {
     walkNode(node.object, ctx, { kind: "member", member, mutated });
@@ -350,16 +364,23 @@ const walkMember = (node: AstNode, usage: Usage | undefined, ctx: WalkContext) =
 };
 
 const walkKeyedMember = (node: AstNode, ctx: WalkContext) => {
+  if (node.computed !== true && keyNameOf(node.key) === "__proto__") {
+    ctx.violations.push("__proto__ property definition is forbidden");
+  }
   walkExcept(node, ctx, node.computed === true ? [] : ["key"]);
 };
 
 const walkTsNode = (node: AstNode, type: string, usage: Usage | undefined, ctx: WalkContext) => {
   if (type === "TSImportEqualsDeclaration") {
     ctx.violations.push("import = require() is forbidden");
+  } else if (type === "TSExportAssignment") {
+    ctx.violations.push("export = is forbidden");
   } else if (type === "TSModuleDeclaration") {
     ctx.violations.push("namespace/module declaration is forbidden");
   } else if (type === "TSEnumDeclaration") {
     ctx.violations.push("enum declaration is forbidden");
+  } else if (type === "TSAbstractPropertyDefinition" || type === "TSAbstractMethodDefinition") {
+    walkKeyedMember(node, ctx);
   } else if (ctx.wrappers.has(type)) {
     withWriting(ctx, ctx.writing || isMutatingMember(usage), () => walkNode(node.expression, ctx));
     walkExcept(node, ctx, ["expression"]);
@@ -391,9 +412,14 @@ const walkUsageNode = (node: AstNode, type: string, ctx: WalkContext): boolean =
   return false;
 };
 
-const isForbiddenConstructorToken = (node: AstNode, type: string): boolean =>
-  (type === "Literal" && node.value === "constructor") ||
-  (type === "TemplateElement" && isObject(node.value) && node.value.cooked === "constructor");
+const isForbiddenProtoLiteral = (node: AstNode, type: string): boolean =>
+  (type === "Literal" &&
+    typeof node.value === "string" &&
+    forbiddenMemberNames().has(node.value)) ||
+  (type === "TemplateElement" &&
+    isObject(node.value) &&
+    typeof node.value.cooked === "string" &&
+    forbiddenMemberNames().has(node.value.cooked));
 
 const recordIdentifier = (node: AstNode, usage: Usage | undefined, ctx: WalkContext) => {
   if (typeof node.name === "string" && !isBound(node.name, ctx.scopes)) {
@@ -417,8 +443,8 @@ const walkSpecial = (
     ctx.violations.push("decorator is forbidden");
     return true;
   }
-  if (isForbiddenConstructorToken(node, type)) {
-    ctx.violations.push("constructor property access is forbidden");
+  if (isForbiddenProtoLiteral(node, type)) {
+    ctx.violations.push("constructor/prototype literal is forbidden");
     return true;
   }
   if (type === "ParenthesizedExpression" || type === "ChainExpression") {
@@ -438,7 +464,12 @@ const walkSpecial = (
     walkExcept(node, ctx, ["id"]);
     return true;
   }
-  if (type === "Property" || type === "PropertyDefinition" || type === "MethodDefinition") {
+  if (
+    type === "Property" ||
+    type === "PropertyDefinition" ||
+    type === "MethodDefinition" ||
+    type === "AccessorProperty"
+  ) {
     walkKeyedMember(node, ctx);
     return true;
   }

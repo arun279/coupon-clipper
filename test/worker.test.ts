@@ -61,7 +61,7 @@ describe("worker startup, reconcile, and message security", () => {
     await sim.worker.startup();
     expect(sim.accessLevel).toBe("TRUSTED_CONTEXTS");
     expect(sim.alarms.size).toBe(0);
-    expect(sim.trace).toEqual(["ReconcileGet", "ReconcileArm"]);
+    expect(sim.trace).toEqual(["WakeWorker", "ReconcileGet", "ReconcileArm"]);
     expect(await sim.worker.onMessage({ type: "hello" }, "https://evil.example/")).toBeUndefined();
     expect(await sim.worker.onMessage({ type: "clip", windowId: -1 }, POPUP_URL)).toBeUndefined();
     expect(await sim.worker.onMessage({ type: "unknown" }, POPUP_URL)).toBeUndefined();
@@ -858,12 +858,17 @@ describe("worker watchdog, catch-up spacing, pendingSettle, and fault handling",
 
   it("retries setAccessLevel TRUSTED_CONTEXTS on reconcile when an earlier attempt failed and skips it when absent", async () => {
     const sim = new FakeChrome(2);
-    sim.faults.failAccessLevel = 1;
+    sim.faults.failAlarmCreates = 1;
     await sim.worker.startup();
-    expect(sim.accessLevel).toBeNull();
-    const hello = await sim.sendMessage({ type: "hello" }, POPUP_URL);
+    expect(sim.alarms.size).toBe(0);
+
+    const sim2 = new FakeChrome(2);
+    sim2.faults.failAccessLevel = 1;
+    await sim2.worker.startup();
+    expect(sim2.accessLevel).toBeNull();
+    const hello = await sim2.sendMessage({ type: "hello" }, POPUP_URL);
     expect(hello).toMatchObject({ state: { run: null, last: null } });
-    expect(sim.accessLevel).toBe("TRUSTED_CONTEXTS");
+    expect(sim2.accessLevel).toBe("TRUSTED_CONTEXTS");
 
     const legacy = new FakeChrome(2);
     legacy.faults.omitSetAccessLevel = true;
@@ -901,7 +906,7 @@ describe("worker watchdog, catch-up spacing, pendingSettle, and fault handling",
     sim.assertInvariants();
   });
 
-  it("resets quietTicks when recordRun fails after an alarm tick so the next run gets full watchdog budget", async () => {
+  it("resets quietTicks on failRecord and settleForDriver so subsequent runs get full watchdog budget", async () => {
     const sim = new FakeChrome(2);
     sim.faults.autoRedirectDelayMs = null;
     const recordGate = createGate();
@@ -912,12 +917,63 @@ describe("worker watchdog, catch-up spacing, pendingSettle, and fault handling",
     await stepAlarm(sim, 30_000);
     recordGate.release();
     expect(await settledWithin(first)).toEqual({ error: "interrupted" });
+    await sim.flushMicrotasks();
+    const recordFailStep = sim.recordedSteps.find((s) => s.action === "DriverRecord");
+    expect(recordFailStep?.quietTicks).toBe(0);
 
-    await startRun(sim);
-    await stepAlarm(sim, 30_000);
-    await stepAlarm(sim, 30_000);
-    expect(sim.readStored().run).not.toBeNull();
-    await stepAlarm(sim, 30_000);
-    expect(sim.readStored()).toMatchObject({ run: null, last: { outcome: "interrupted" } });
+    const simSettle = new FakeChrome(2);
+    const removeGate = createGate();
+    simSettle.faults.tabRemoveGate = removeGate.promise;
+    await startRun(simSettle);
+    await simSettle.advance(300);
+    await stepAlarm(simSettle, 30_000);
+    expect(simSettle.recordedSteps.at(-1)?.quietTicks).toBe(1);
+    removeGate.release();
+    await simSettle.flushMicrotasks();
+    const settleStep = simSettle.recordedSteps.find((s) => s.action === "DriverSettle");
+    expect(settleStep?.quietTicks).toBe(0);
+    const secondRecordGate = createGate();
+    simSettle.faults.storageSetGate = secondRecordGate.promise;
+    const second = simSettle.worker.onMessage({ type: "clip", windowId: WIN }, POPUP_URL);
+    await simSettle.flushMicrotasks();
+    await stepAlarm(simSettle, 30_000);
+    await stepAlarm(simSettle, 30_000);
+    secondRecordGate.release();
+    expect(await settledWithin(second)).toEqual({ started: true });
+    await simSettle.advance(300);
+    expect(simSettle.readStored().last?.outcome).toBe("done");
+
+    const simQueryFail = new FakeChrome(2);
+    simQueryFail.storage.set(STORAGE_KEY, {
+      schema: 1,
+      run: null,
+      last: null,
+      sweep: [toMark("cc-bbbbbbbb-0000-4000-8000-000000000000")],
+      resweep: [],
+    });
+    simQueryFail.faults.failTabQueries = 1;
+    await simQueryFail.worker.startup();
+    expect(simQueryFail.trace).toContain("ReconcileQuery");
+    expect(simQueryFail.trace).toContain("ReconcileRemove");
+
+    const simAbandonPatch = new FakeChrome(2);
+    const writeGate = createGate();
+    const listGate = createGate();
+    simAbandonPatch.beforeBoundary = (kind) => (kind === "list" ? listGate.promise : undefined);
+    await startRun(simAbandonPatch);
+    await simAbandonPatch.advance(200);
+    simAbandonPatch.faults.storageSetGate = writeGate.promise;
+    const stopPending = simAbandonPatch.worker.onMessage({ type: "stop" }, POPUP_URL);
+    await simAbandonPatch.flushMicrotasks();
+    listGate.release();
+    await simAbandonPatch.flushMicrotasks();
+    await stepAlarm(simAbandonPatch, 30_000);
+    await stepAlarm(simAbandonPatch, 30_000);
+    const rescuePending = stepAlarm(simAbandonPatch, 30_000);
+    await simAbandonPatch.flushMicrotasks();
+    writeGate.release();
+    await stopPending;
+    await rescuePending;
+    expect(simAbandonPatch.readStored().run).toBeNull();
   });
 });

@@ -147,7 +147,7 @@ const takeNewestMarks = (
   const kept: Mark[] = [];
   const seen = new Set(excluded);
   for (let index = values.length - 1; index >= 0 && kept.length < limit; index -= 1) {
-    const value = values[index];
+    const value = values.at(index);
     if (isMark(value) && !seen.has(value)) {
       seen.add(value);
       kept.unshift(value);
@@ -205,18 +205,24 @@ const NO_BADGE: Badge = { text: "", color: GRAY };
 const CHECK: Badge = { text: "✓", color: GREEN };
 const ALERT: Badge = { text: "!", color: RED };
 
-const resultBadges: Record<Outcome, Badge> = {
-  done: CHECK,
-  nothingToClip: CHECK,
-  cardFull: { text: "Full", color: INK },
-  stopped: NO_BADGE,
-  needsSignIn: ALERT,
-  blocked: ALERT,
-  tabClosed: ALERT,
-  outdated: ALERT,
-  failing: ALERT,
-  noContext: ALERT,
-  interrupted: ALERT,
+const badgeForOutcome = (outcome: Outcome): Badge => {
+  switch (outcome) {
+    case "done":
+    case "nothingToClip":
+      return CHECK;
+    case "cardFull":
+      return { text: "Full", color: INK };
+    case "stopped":
+      return NO_BADGE;
+    case "needsSignIn":
+    case "blocked":
+    case "tabClosed":
+    case "outdated":
+    case "failing":
+    case "noContext":
+    case "interrupted":
+      return ALERT;
+  }
 };
 
 export const badge = ({ run, last }: Stored): Badge => {
@@ -226,5 +232,5 @@ export const badge = ({ run, last }: Stored): Badge => {
   if (run) {
     return { text: "...", color: GRAY };
   }
-  return last && !last.seen ? resultBadges[last.outcome] : NO_BADGE;
+  return last && !last.seen ? badgeForOutcome(last.outcome) : NO_BADGE;
 };

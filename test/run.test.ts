@@ -120,7 +120,7 @@ const makeHarness = (overrides: Partial<RunPorts> = {}, routes: Routes = {}): Ha
     onProgress: () => {
       state.progressTicks += 1;
     },
-    recordRun: async () => true,
+    recordRun: async () => "ok",
     openTab: async () => TAB,
     keepTabAwake: async () => "ok",
     getTab: async () => ({ url: READY_URL, status: "complete" }),
@@ -715,10 +715,24 @@ describe("runSession sign-in landing, context, pagination, and lifecycle edges",
   });
 
   it("handles record failure, keepTabAwake failures, openTab rejection, close/settle failure, and abandonment", async () => {
-    const recordFail = makeHarness({ recordRun: async () => false });
+    const armFail = makeHarness({ recordRun: async () => "armFailed" });
+    await runSession(armFail.ports);
+    expect(armFail.settled).toEqual([]);
+    expect(armFail.clearedAlarm).toBe(1);
+    expect(armFail.trace).toEqual([]);
+
+    const recordFail = makeHarness({ recordRun: async () => "recordFailed" });
     await runSession(recordFail.ports);
     expect(recordFail.settled).toEqual([]);
     expect(recordFail.clearedAlarm).toBe(1);
+    expect(recordFail.trace).toEqual(["DriverRecord", "DriverClear"]);
+
+    const recordFailNoClear = makeHarness({
+      recordRun: async () => "recordFailed",
+      clearAlarmIfIdle: async () => false,
+    });
+    await runSession(recordFailNoClear.ports);
+    expect(recordFailNoClear.trace).toEqual(["DriverRecord"]);
 
     const stoppedBeforeOpen = makeHarness();
     stoppedBeforeOpen.stopped = true;
@@ -762,6 +776,15 @@ describe("runSession sign-in landing, context, pagination, and lifecycle edges",
     });
     await runSession(openThrows.ports);
     expect(openThrows.settled[0]?.result.outcome).toBe("interrupted");
+    expect(openThrows.trace).toContain("DriverOpen");
+
+    const unexpectedThrow = makeHarness({
+      keepTabAwake: async () => {
+        throw new Error("unexpected");
+      },
+    });
+    await runSession(unexpectedThrow.ports);
+    expect(unexpectedThrow.settled[0]?.result.outcome).toBe("interrupted");
 
     const closeFails = makeHarness({ closeTab: async () => false });
     await runSession(closeFails.ports);
@@ -784,7 +807,19 @@ describe("runSession sign-in landing, context, pagination, and lifecycle edges",
           {
             recordRun: async () => {
               h.abandoned = true;
-              return true;
+              return "ok";
+            },
+          },
+          {},
+        ],
+        (h) => expect(h.trace).toEqual([]),
+      ],
+      [
+        (h) => [
+          {
+            openTab: async () => {
+              h.abandoned = true;
+              throw new Error("abandoned open");
             },
           },
           {},

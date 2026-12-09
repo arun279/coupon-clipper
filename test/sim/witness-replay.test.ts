@@ -24,6 +24,7 @@ const BOUNDARY_FOR_ACTION: Readonly<Record<string, BoundaryKind>> = {
 };
 
 const CODE_EMITTED_ACTIONS = new Set([
+  "WakeWorker",
   "ReconcileGet",
   "ReconcileArm",
   "ReconcileQuery",
@@ -51,6 +52,32 @@ const CODE_EMITTED_ACTIONS = new Set([
   "DriverSettle",
   "DriverClear",
   "OnAlarm",
+  "RescueQuery",
+  "RescueRemove",
+  "AlarmSweepQuery",
+  "AlarmSweepRemove",
+  "AlarmSweepAdvance",
+  "AlarmClear",
+]);
+
+const AUTOMATIC_CODE_ACTIONS = new Set([
+  "ReconcileGet",
+  "ReconcileArm",
+  "ReconcileQuery",
+  "ReconcileRemove",
+  "HandleClip",
+  "HandleStop",
+  "DriverArm",
+  "DriverRecord",
+  "DriverPoll",
+  "DriverDeadline",
+  "DriverAccess",
+  "DriverLaunchClip",
+  "DriverReceiveClip",
+  "DriverClipDone",
+  "DriverDecide",
+  "DriverSettle",
+  "DriverClear",
   "RescueQuery",
   "RescueRemove",
   "AlarmSweepQuery",
@@ -182,12 +209,20 @@ const replayWitnessStepByStep = async (witness: TlcWitness): Promise<FakeChrome>
     await sim.flushMicrotasks();
   };
 
+  let booted = false;
   let workerUp = false;
   let pendingAlarm = false;
 
   const handlers: Readonly<Record<string, (step: WitnessStep) => Promise<void> | void>> = {
     WakeWorker: async () => {
-      await sim.worker.startup();
+      if (!booted) {
+        booted = true;
+        await sim.worker.startup();
+      } else if (pendingAlarm) {
+        pendingAlarm = false;
+        await sim.worker.onAlarm("coupon-clipper");
+        await sim.flushMicrotasks();
+      }
       workerUp = true;
     },
     PopupOpen: () => {},
@@ -278,6 +313,8 @@ const replayWitnessStepByStep = async (witness: TlcWitness): Promise<FakeChrome>
       const boundary = BOUNDARY_FOR_ACTION[step.action];
       if (boundary !== undefined) {
         await releaseBoundary(boundary, step.action);
+      } else if (!AUTOMATIC_CODE_ACTIONS.has(step.action)) {
+        throw new Error(`Witness ${witness.name}: unhandled action "${step.action}"`);
       }
     }
   }

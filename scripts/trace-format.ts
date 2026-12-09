@@ -285,14 +285,30 @@ export const missingWitnessOutcomes = (witnesses: readonly TlcWitness[]): readon
   return OUTCOMES.filter((outcome) => !seen.has(outcome));
 };
 
+export const EXTERNAL_NEXT_ACTIONS = [
+  "PopupTimeout",
+  "ReloadExtension",
+  "DisableExtension",
+  "EnableExtension",
+  "BrowserClose",
+  "BrowserOpen",
+] as const;
+
+const operatorBody = (source: string, name: string): string | undefined => {
+  const header = new RegExp(`^${name}(?:\\([^)]*\\))?\\s*==`, "m").exec(source);
+  if (header === null) {
+    return undefined;
+  }
+  const rest = source.slice(header.index + header[0].length);
+  const nextDef = /\n(?:[A-Za-z][A-Za-z0-9_]*(?:\([^)]*\))?\s*==|====)/.exec(rest);
+  return nextDef === null ? rest : rest.slice(0, nextDef.index);
+};
+
 export const parseDeclaredTraceActions = (source: string): readonly string[] => {
-  const start = source.indexOf("ActionNamed(");
-  if (start < 0) {
+  const block = operatorBody(source, "ActionNamed");
+  if (block === undefined) {
     return [];
   }
-  const rest = source.slice(start);
-  const end = rest.indexOf("\n\n");
-  const block = end < 0 ? rest : rest.slice(0, end);
   const actions: string[] = [];
   for (const match of block.matchAll(/\bname\s*=\s*"[A-Za-z0-9_]+"/g)) {
     const raw = match[0];
@@ -302,6 +318,57 @@ export const parseDeclaredTraceActions = (source: string): readonly string[] => 
     }
   }
   return actions;
+};
+
+const stripQuantifiers = (body: string): string =>
+  body.replace(/\\E\s+[A-Za-z0-9_]+\s+\\in\s+[^:]+:/g, "");
+
+const extractDisjunctNames = (body: string): readonly string[] => {
+  const names: string[] = [];
+  for (const part of stripQuantifiers(body).split("\\/")) {
+    const trimmed = part.trim();
+    const match = /^([A-Z][A-Za-z0-9_]*)(?:\([^)]*\))?$/.exec(trimmed);
+    const name = match?.[1];
+    if (name !== undefined && !names.includes(name)) {
+      names.push(name);
+    }
+  }
+  return names;
+};
+
+export const parseNextActions = (clipperSource: string): readonly string[] => {
+  const nextBody = operatorBody(clipperSource, "Next");
+  if (nextBody === undefined) {
+    return [];
+  }
+  const actions: string[] = [];
+  const visit = (name: string) => {
+    if (name.endsWith("Actions")) {
+      const groupBody = operatorBody(clipperSource, name);
+      if (groupBody !== undefined) {
+        for (const child of extractDisjunctNames(groupBody)) {
+          visit(child);
+        }
+      }
+      return;
+    }
+    if (!actions.includes(name)) {
+      actions.push(name);
+    }
+  };
+  for (const top of extractDisjunctNames(nextBody)) {
+    visit(top);
+  }
+  return actions;
+};
+
+export const unaccountedNextActions = (
+  nextActions: readonly string[],
+  declaredActions: readonly string[],
+  excludedActions: readonly string[] = EXTERNAL_NEXT_ACTIONS,
+): readonly string[] => {
+  const accounted = new Set([...declaredActions, ...excludedActions]);
+  return nextActions.filter((action) => !accounted.has(action));
 };
 
 export const readTraceActions = (traceDataSource: string): ReadonlySet<string> => {
