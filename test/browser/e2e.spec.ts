@@ -133,36 +133,40 @@ test.describe("built MV3 extension end-to-end flows", () => {
     expect(retryAt - blockedAt).toBeGreaterThanOrEqual(2_950);
     expect(retryAt - blockedAt).toBeLessThanOrEqual(3_500);
 
-    await expectCleanIdle(session, popup, 0, [USER_KROGER_URL, OLD_MARK_URL]);
-    const unlockedAt = await withDeadline(
-      popup.evaluate(
-        () =>
-          new Promise<number>((resolveUnlock) => {
-            const readButton = () =>
-              document.querySelector<HTMLButtonElement>('button[data-action="start"]');
-            const initial = readButton();
-            if (initial !== null && !initial.disabled) {
-              resolveUnlock(Date.now());
-              return;
-            }
-            const observer = new MutationObserver(() => {
-              const current = readButton();
-              if (current !== null && !current.disabled) {
-                observer.disconnect();
-                resolveUnlock(Date.now());
+    const [, unlockedAt] = await Promise.all([
+      expectCleanIdle(session, popup, 0, [USER_KROGER_URL, OLD_MARK_URL]),
+      withDeadline(
+        popup.evaluate(
+          () =>
+            new Promise<number>((resolveUnlock, rejectUnlock) => {
+              const readButton = () =>
+                document.querySelector<HTMLButtonElement>('button[data-action="start"]');
+              const initial = readButton();
+              if (initial === null || !initial.disabled) {
+                rejectUnlock(
+                  new Error("Try again button was not disabled before observing unlock"),
+                );
+                return;
               }
-            });
-            observer.observe(document.body, {
-              subtree: true,
-              childList: true,
-              attributes: true,
-              attributeFilter: ["disabled"],
-            });
-          }),
+              const observer = new MutationObserver(() => {
+                const current = readButton();
+                if (current !== null && !current.disabled) {
+                  observer.disconnect();
+                  resolveUnlock(Date.now());
+                }
+              });
+              observer.observe(document.body, {
+                subtree: true,
+                childList: true,
+                attributes: true,
+                attributeFilter: ["disabled"],
+              });
+            }),
+        ),
+        6_000,
+        "waiting for Try again button unlock",
       ),
-      5_000,
-      "waiting for Try again button unlock",
-    );
+    ]);
     expect(unlockedAt).toBeGreaterThanOrEqual(retryAt);
     await expect(retryBtn).toBeEnabled();
   });
