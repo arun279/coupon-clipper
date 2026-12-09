@@ -1,3 +1,4 @@
+import { at } from "../../src/shape.ts";
 import { clipReply, listBody, preferences } from "../replies.ts";
 
 export interface FakeCoupon {
@@ -15,15 +16,23 @@ export interface KrogerScenario {
   retryAfter: string | null;
   malformedList: boolean;
   initialClippedCount: number;
+  listSavingsTotal: number;
   cardSavingsTotal: number;
   onClipStart?: (inFlight: number, totalStarted: number) => void;
   clipGate?: Promise<void> | null;
 }
 
+interface IncomingRequest {
+  readonly method: string;
+  readonly url: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly postData?: string | undefined;
+}
+
 interface RequestLog {
   readonly method: string;
   readonly path: string;
-  readonly host: string;
+  readonly isTotals: boolean;
 }
 
 export type FakeHttpResponse =
@@ -40,19 +49,18 @@ export type FakeHttpResponse =
 
 export interface FakeKrogerController {
   readonly scenario: KrogerScenario;
-  readonly requests: RequestLog[];
   readonly strayHosts: string[];
+  readonly clippedCouponIds: string[];
   readonly stats: () => {
     readonly totalRequests: number;
-    readonly signinCount: number;
     readonly prefCalls: number;
     readonly listCalls: number;
     readonly clipCalls: number;
     readonly totalsCalls: number;
     readonly peakInFlightClips: number;
   };
-  readonly resetCounts: () => void;
-  readonly handleRequest: (method: string, rawUrl: string) => Promise<FakeHttpResponse>;
+  readonly resetRunStats: () => void;
+  readonly handleRequest: (incoming: IncomingRequest) => Promise<FakeHttpResponse>;
 }
 
 const makeCoupon = (index: number, overrides: Partial<FakeCoupon> = {}): FakeCoupon => ({
@@ -118,6 +126,41 @@ const sleep = (ms: number): Promise<void> =>
     setTimeout(resolve, ms);
   });
 
+const headerValue = (
+  headers: Readonly<Record<string, string>>,
+  target: string,
+): string | undefined => {
+  const lowered = target.toLowerCase();
+  for (const [name, value] of Object.entries(headers)) {
+    if (name.toLowerCase() === lowered) {
+      return value;
+    }
+  }
+  return undefined;
+};
+
+const parseClipCouponId = (incoming: IncomingRequest): string | undefined => {
+  if (incoming.method !== "POST" || typeof incoming.postData !== "string") {
+    return undefined;
+  }
+  if (
+    headerValue(incoming.headers, "x-laf-object") === undefined ||
+    headerValue(incoming.headers, "x-facility-id") === undefined
+  ) {
+    return undefined;
+  }
+  try {
+    const parsed: unknown = JSON.parse(incoming.postData);
+    const action = at(parsed, "action");
+    const couponId = at(parsed, "couponId");
+    return action === "CLIP" && typeof couponId === "string" && couponId.length > 0
+      ? couponId
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
 export const createFakeKroger = (initial: Partial<KrogerScenario> = {}): FakeKrogerController => {
   const scenario: KrogerScenario = {
     coupons: makeCoupons(3),
@@ -127,6 +170,7 @@ export const createFakeKroger = (initial: Partial<KrogerScenario> = {}): FakeKro
     retryAfter: null,
     malformedList: false,
     initialClippedCount: 10,
+    listSavingsTotal: 250.0,
     cardSavingsTotal: 318.45,
     clipGate: null,
     ...initial,
@@ -134,21 +178,47 @@ export const createFakeKroger = (initial: Partial<KrogerScenario> = {}): FakeKro
 
   const requests: RequestLog[] = [];
   const strayHosts: string[] = [];
+  const clippedCouponIds: string[] = [];
   let inFlightClips = 0;
   let peakInFlightClips = 0;
   let clippedThisRun = 0;
   let clipStartedCount = 0;
 
-  const resetCounts = () => {
+  const resetRunStats = () => {
     requests.length = 0;
-    strayHosts.length = 0;
+    clippedCouponIds.length = 0;
     inFlightClips = 0;
     peakInFlightClips = 0;
     clippedThisRun = 0;
     clipStartedCount = 0;
   };
 
-  const handleClip = async (): Promise<FakeHttpResponse> => {
+  const clipOutcomeResponse = (couponId: string): FakeHttpResponse => {
+    if (scenario.clipStatus === "blocked") {
+      return jsonResponse(429, { error: "rate_limited" }, scenario.retryAfter);
+    }
+    if (scenario.clipStatus === "cardFull") {
+      return jsonResponse(422, { errors: { code: "TooManyCouponsOnCard" } });
+    }
+    if (scenario.clipStatus === "failing") {
+      return jsonResponse(503, { error: "unavailable" });
+    }
+    clippedThisRun += 1;
+    clippedCouponIds.push(couponId);
+    const ok = clipReply("success");
+    return {
+      kind: "fulfill",
+      status: ok.status,
+      headers: { "content-type": ok.contentType },
+      body: ok.body,
+    };
+  };
+
+  const handleClip = async (incoming: IncomingRequest): Promise<FakeHttpResponse> => {
+    const couponId = parseClipCouponId(incoming);
+    if (couponId === undefined) {
+      return jsonResponse(400, { error: "invalid_clip_request" });
+    }
     inFlightClips += 1;
     clipStartedCount += 1;
     if (inFlightClips > peakInFlightClips) {
@@ -162,61 +232,34 @@ export const createFakeKroger = (initial: Partial<KrogerScenario> = {}): FakeKro
       if (scenario.clipDelayMs > 0) {
         await sleep(scenario.clipDelayMs);
       }
-      if (scenario.clipStatus === "blocked") {
-        return jsonResponse(429, { error: "rate_limited" }, scenario.retryAfter);
-      }
-      if (scenario.clipStatus === "cardFull") {
-        return jsonResponse(422, { errors: { code: "TooManyCouponsOnCard" } });
-      }
-      if (scenario.clipStatus === "failing") {
-        return jsonResponse(503, { error: "unavailable" });
-      }
-      clippedThisRun += 1;
-      const ok = clipReply("success");
-      return {
-        kind: "fulfill",
-        status: ok.status,
-        headers: { "content-type": ok.contentType },
-        body: ok.body,
-      };
+      return clipOutcomeResponse(couponId);
     } finally {
       inFlightClips -= 1;
     }
   };
 
   const handleSignin = (url: URL): FakeHttpResponse => {
-    if (scenario.signedIn) {
-      const redirect = url.searchParams.get("redirectUrl") ?? "/savings/cl/coupons/";
-      return {
-        kind: "fulfill",
-        status: 302,
-        headers: { location: `https://www.kroger.com${redirect}` },
-        body: "",
-      };
-    }
-    return {
-      kind: "fulfill",
-      status: 302,
-      headers: { location: "https://login.kroger.com/oauth/authorize" },
-      body: "",
-    };
+    const location = scenario.signedIn
+      ? `https://www.kroger.com${url.searchParams.get("redirectUrl") ?? "/savings/cl/coupons/"}`
+      : "https://login.kroger.com/oauth/authorize";
+    return { kind: "fulfill", status: 302, headers: { location }, body: "" };
   };
 
   const handleCoupons = (url: URL): FakeHttpResponse => {
     if (scenario.malformedList) {
       return jsonResponse(200, { data: { coupons: [{ id: "broken-shape" }] }, meta: {} });
     }
-    const isTotals = `${url.pathname}${url.search}`.includes("page.size=1&");
+    const isTotals = url.searchParams.get("page.size") === "1";
     const totalClipped = scenario.initialClippedCount + clippedThisRun;
-    const body = buildListResponse(
-      isTotals ? [] : scenario.coupons,
-      totalClipped,
-      scenario.cardSavingsTotal,
-    );
+    const savingsTotal = isTotals ? scenario.cardSavingsTotal : scenario.listSavingsTotal;
+    const body = buildListResponse(isTotals ? [] : scenario.coupons, totalClipped, savingsTotal);
     return jsonResponse(200, body);
   };
 
-  const handleKrogerPath = async (url: URL): Promise<FakeHttpResponse> => {
+  const handleKrogerPath = async (
+    incoming: IncomingRequest,
+    url: URL,
+  ): Promise<FakeHttpResponse> => {
     if (url.pathname === "/signin") {
       return handleSignin(url);
     }
@@ -224,13 +267,15 @@ export const createFakeKroger = (initial: Partial<KrogerScenario> = {}): FakeKro
       return htmlResponse("Kroger Digital Coupons", "Coupons");
     }
     if (url.pathname === "/atlas/v1/modality/preferences") {
-      return jsonResponse(200, preferences);
+      return incoming.method === "POST"
+        ? jsonResponse(200, preferences)
+        : jsonResponse(405, { error: "method_not_allowed" });
     }
     if (url.pathname === "/atlas/v1/savings-coupons/v2/coupons") {
       return handleCoupons(url);
     }
     if (url.pathname === "/atlas/v1/savings-coupons/v1/clip-unclip") {
-      return await handleClip();
+      return await handleClip(incoming);
     }
     return {
       kind: "fulfill",
@@ -240,8 +285,8 @@ export const createFakeKroger = (initial: Partial<KrogerScenario> = {}): FakeKro
     };
   };
 
-  const handleRequest = async (method: string, rawUrl: string): Promise<FakeHttpResponse> => {
-    const url = new URL(rawUrl);
+  const handleRequest = async (incoming: IncomingRequest): Promise<FakeHttpResponse> => {
+    const url = new URL(incoming.url);
     if (url.hostname === "login.kroger.com" && !scenario.signedIn) {
       return htmlResponse("Sign In", "Sign In");
     }
@@ -249,28 +294,27 @@ export const createFakeKroger = (initial: Partial<KrogerScenario> = {}): FakeKro
       strayHosts.push(url.hostname);
       return { kind: "fail", reason: "BlockedByClient" };
     }
-    requests.push({ method, path: `${url.pathname}${url.search}`, host: url.hostname });
-    return await handleKrogerPath(url);
+    requests.push({
+      method: incoming.method,
+      path: `${url.pathname}${url.search}`,
+      isTotals:
+        url.pathname === "/atlas/v1/savings-coupons/v2/coupons" &&
+        url.searchParams.get("page.size") === "1",
+    });
+    return await handleKrogerPath(incoming, url);
   };
 
   const stats = () => ({
     totalRequests: requests.length,
-    signinCount: requests.filter((r) => r.path.startsWith("/signin")).length,
     prefCalls: requests.filter((r) => r.path.startsWith("/atlas/v1/modality/preferences")).length,
     listCalls: requests.filter(
-      (r) =>
-        r.path.startsWith("/atlas/v1/savings-coupons/v2/coupons") &&
-        !r.path.includes("page.size=1&"),
+      (r) => r.path.startsWith("/atlas/v1/savings-coupons/v2/coupons") && !r.isTotals,
     ).length,
     clipCalls: requests.filter((r) => r.path.startsWith("/atlas/v1/savings-coupons/v1/clip-unclip"))
       .length,
-    totalsCalls: requests.filter(
-      (r) =>
-        r.path.startsWith("/atlas/v1/savings-coupons/v2/coupons") &&
-        r.path.includes("page.size=1&"),
-    ).length,
+    totalsCalls: requests.filter((r) => r.isTotals).length,
     peakInFlightClips,
   });
 
-  return { scenario, requests, strayHosts, stats, resetCounts, handleRequest };
+  return { scenario, strayHosts, clippedCouponIds, stats, resetRunStats, handleRequest };
 };

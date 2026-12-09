@@ -193,9 +193,31 @@ describe("summarizeBundle and parseBundleSummary", () => {
 });
 
 describe("summarizeBrowser and parseBrowserSummary", () => {
+  const mkTest = (
+    expectedStatus: string,
+    status: string,
+    resultStatuses: readonly string[] = ["passed"],
+  ) => ({
+    expectedStatus,
+    status,
+    results: resultStatuses.map((s) => ({ status: s })),
+  });
   const validPw = {
     errors: [],
-    stats: { expected: 9, unexpected: 0, skipped: 0, flaky: 0 },
+    suites: [
+      {
+        title: "file.spec.ts",
+        suites: [
+          {
+            title: "group",
+            specs: Array.from({ length: 9 }, (_, i) => ({
+              title: `test-${String(i)}`,
+              tests: [mkTest("passed", "expected")],
+            })),
+          },
+        ],
+      },
+    ],
   };
   const validFp = {
     maxStorageBytes: 198,
@@ -203,7 +225,7 @@ describe("summarizeBrowser and parseBrowserSummary", () => {
     popupGrowth: -4096,
   };
 
-  it("summarizes valid Playwright and footprint reports and counts top-level errors as failures", () => {
+  it("summarizes valid Playwright suites and rejects test.fail(), flaky, skipped, and malformed structures", () => {
     expect(summarizeBrowser(validPw, validFp)).toEqual({
       passed: 9,
       failed: 0,
@@ -216,19 +238,46 @@ describe("summarizeBrowser and parseBrowserSummary", () => {
     expect(summarizeBrowser({ ...validPw, errors: [{ message: "boom" }] }, validFp)?.failed).toBe(
       1,
     );
+    expect(
+      summarizeBrowser(
+        {
+          errors: [],
+          suites: [
+            {
+              specs: [
+                { tests: [mkTest("failed", "expected", ["failed"])] },
+                { tests: [mkTest("passed", "flaky", ["failed", "passed"])] },
+                { tests: [mkTest("skipped", "skipped", ["skipped"])] },
+                { tests: [mkTest("passed", "expected", [])] },
+              ],
+            },
+          ],
+        },
+        validFp,
+      ),
+    ).toEqual({
+      passed: 0,
+      failed: 2,
+      skipped: 1,
+      flaky: 1,
+      maxStorageBytes: 198,
+      workerGrowthBytes: 132_096,
+      popupGrowthBytes: -4096,
+    });
     expect(summarizeBrowser({ ...validPw, errors: "bad" }, validFp)).toBeUndefined();
+    expect(summarizeBrowser({ errors: [], suites: "bad" }, validFp)).toBeUndefined();
+    expect(summarizeBrowser({ errors: [], suites: [null] }, validFp)).toBeUndefined();
+    expect(summarizeBrowser({ errors: [], suites: [{ specs: "bad" }] }, validFp)).toBeUndefined();
     expect(
-      summarizeBrowser({ ...validPw, stats: { ...validPw.stats, expected: -1 } }, validFp),
+      summarizeBrowser({ errors: [], suites: [{ specs: [{ tests: "bad" }] }] }, validFp),
     ).toBeUndefined();
     expect(
-      summarizeBrowser({ ...validPw, stats: { ...validPw.stats, unexpected: -1 } }, validFp),
+      summarizeBrowser(
+        { errors: [], suites: [{ specs: [{ tests: [{ expectedStatus: 1 }] }] }] },
+        validFp,
+      ),
     ).toBeUndefined();
-    expect(
-      summarizeBrowser({ ...validPw, stats: { ...validPw.stats, skipped: -1 } }, validFp),
-    ).toBeUndefined();
-    expect(
-      summarizeBrowser({ ...validPw, stats: { ...validPw.stats, flaky: -1 } }, validFp),
-    ).toBeUndefined();
+    expect(summarizeBrowser({ errors: [], suites: [{ suites: "bad" }] }, validFp)).toBeUndefined();
     expect(summarizeBrowser(validPw, { ...validFp, maxStorageBytes: -1 })).toBeUndefined();
     expect(summarizeBrowser(validPw, { ...validFp, workerGrowth: 1.5 })).toBeUndefined();
     expect(summarizeBrowser(validPw, { ...validFp, popupGrowth: "0" })).toBeUndefined();
@@ -297,7 +346,7 @@ describe("formatScorecard", () => {
         "| Stryker mutation | 90.00% min (scripts/tlc-verdict.ts, 10 files) | >= 90% per file | pass |",
         "| Bundle & zip size | 29633 B zip (10 artifacts) | <= 35000 B zip, all <= budget | pass |",
         "| Stored state worst-case | 999 B | < 1000 B | pass |",
-        "| Browser E2E & a11y | 9/9 passed (0 flaky), 198 B storage, +129 KiB worker / -4 KiB popup heap | >= 9 passed, 0 fail/skip/flaky, < 1000 B storage, < 4096 KiB heap delta | pass |",
+        "| Browser E2E & a11y | 9/9 passed (0 flaky), 198 B storage, +129 KiB worker / -4 KiB popup heap | >= 9 passed, 0 fail/skip/flaky, < 1000 B storage, < 512 KiB heap delta | pass |",
         "| TLA+ formal model | passed (all configs, properties, actions) | 100% pass, 0 unfired | pass |",
         "| Security | passed (0 findings) | 0 findings | pass |",
         "",

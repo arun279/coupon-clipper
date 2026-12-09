@@ -52,6 +52,13 @@ export interface ScorecardReport {
   readonly ok: boolean;
 }
 
+interface PlaywrightCounts {
+  passed: number;
+  failed: number;
+  skipped: number;
+  flaky: number;
+}
+
 const COVERAGE_KEYS = ["statements", "branches", "functions", "lines"] as const;
 
 const isPercent = (value: unknown): value is number => isAmount(value) && value <= 100;
@@ -213,24 +220,80 @@ export const parseBundleSummary = (raw: string): BundleSummary | undefined => {
   return { files, zipBytes, zipLimitBytes, ok };
 };
 
+const classifyPlaywrightTest = (entry: unknown, counts: PlaywrightCounts): boolean => {
+  const expectedStatus = at(entry, "expectedStatus");
+  const status = at(entry, "status");
+  const results = at(entry, "results");
+  if (typeof expectedStatus !== "string" || typeof status !== "string" || !Array.isArray(results)) {
+    return false;
+  }
+  if (status === "flaky") {
+    counts.flaky += 1;
+    return true;
+  }
+  if (status === "skipped") {
+    counts.skipped += 1;
+    return true;
+  }
+  const allPassed = results.length > 0 && results.every((r) => at(r, "status") === "passed");
+  if (expectedStatus === "passed" && status === "expected" && allPassed) {
+    counts.passed += 1;
+  } else {
+    counts.failed += 1;
+  }
+  return true;
+};
+
+const walkPlaywrightSpecs = (specs: unknown, counts: PlaywrightCounts): boolean => {
+  if (specs === undefined) {
+    return true;
+  }
+  if (!Array.isArray(specs)) {
+    return false;
+  }
+  for (const spec of specs) {
+    const tests = at(spec, "tests");
+    if (!Array.isArray(tests)) {
+      return false;
+    }
+    for (const entry of tests) {
+      if (!classifyPlaywrightTest(entry, counts)) {
+        return false;
+      }
+    }
+  }
+  return true;
+};
+
+const walkPlaywrightSuites = (suites: unknown, counts: PlaywrightCounts): boolean => {
+  if (!Array.isArray(suites)) {
+    return false;
+  }
+  for (const suite of suites) {
+    if (!isObject(suite) || !walkPlaywrightSpecs(at(suite, "specs"), counts)) {
+      return false;
+    }
+    const nested = at(suite, "suites");
+    if (nested !== undefined && !walkPlaywrightSuites(nested, counts)) {
+      return false;
+    }
+  }
+  return true;
+};
+
 export const summarizeBrowser = (
   playwrightReport: unknown,
   footprintReport: unknown,
 ): BrowserSummary | undefined => {
   const errors = at(playwrightReport, "errors");
-  const expected = at(playwrightReport, "stats", "expected");
-  const unexpected = at(playwrightReport, "stats", "unexpected");
-  const skipped = at(playwrightReport, "stats", "skipped");
-  const flaky = at(playwrightReport, "stats", "flaky");
+  const suites = at(playwrightReport, "suites");
   const maxStorageBytes = at(footprintReport, "maxStorageBytes");
   const workerGrowth = at(footprintReport, "workerGrowth");
   const popupGrowth = at(footprintReport, "popupGrowth");
+  const counts: PlaywrightCounts = { passed: 0, failed: 0, skipped: 0, flaky: 0 };
   if (
     !Array.isArray(errors) ||
-    !isWhole(expected) ||
-    !isWhole(unexpected) ||
-    !isWhole(skipped) ||
-    !isWhole(flaky) ||
+    !walkPlaywrightSuites(suites, counts) ||
     !isWhole(maxStorageBytes) ||
     !isSignedInt(workerGrowth) ||
     !isSignedInt(popupGrowth)
@@ -238,10 +301,10 @@ export const summarizeBrowser = (
     return undefined;
   }
   return {
-    passed: expected,
-    failed: unexpected + errors.length,
-    skipped,
-    flaky,
+    passed: counts.passed,
+    failed: counts.failed + errors.length,
+    skipped: counts.skipped,
+    flaky: counts.flaky,
     maxStorageBytes,
     workerGrowthBytes: workerGrowth,
     popupGrowthBytes: popupGrowth,
@@ -279,8 +342,7 @@ export const parseBrowserSummary = (raw: string): BrowserSummary | undefined => 
   };
 };
 
-const isBrowserPassing = (result: string, browser: BrowserSummary | undefined): boolean =>
-  result === "success" &&
+export const isBrowserSummaryPassing = (browser: BrowserSummary | undefined): boolean =>
   browser !== undefined &&
   browser.passed >= BROWSER_MIN_TESTS &&
   browser.failed === 0 &&
@@ -318,7 +380,7 @@ export const formatScorecard = (input: ScorecardInput): ScorecardReport => {
     input.worstCaseStateBytes !== undefined && input.worstCaseStateBytes < WORST_CASE_STATE_LIMIT;
   const modelOk = input.modelResult === "success";
   const securityOk = input.securityResult === "success";
-  const browserOk = isBrowserPassing(input.browserResult, input.browser);
+  const browserOk = input.browserResult === "success" && isBrowserSummaryPassing(input.browser);
   const heapLimitKiB = Math.floor(BROWSER_HEAP_GROWTH_LIMIT / 1024);
 
   const rows: ReadonlyArray<readonly [string, string, string, boolean]> = [

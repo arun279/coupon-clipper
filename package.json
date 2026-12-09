@@ -23,7 +23,7 @@
     "tools": "node scripts/check-tools.ts shfmt shellcheck actionlint zizmor",
     "shell": "git ls-files -z '*.sh' | xargs -0 shfmt -d -i 2 && git ls-files -z '*.sh' | xargs -0 shellcheck",
     "test": "vitest run --coverage",
-    "test:browser": "pnpm build && playwright test",
+    "test:browser": "pnpm build && playwright test && node scripts/check-browser.ts",
     "fuzz": "FUZZ=release vitest run",
     "check": "pnpm tools && pnpm lint && pnpm typecheck && pnpm deadcode && pnpm deadcode:prod && pnpm duplication && pnpm spelling && pnpm comments && pnpm architecture && pnpm shell && pnpm workflows && pnpm package && pnpm size && pnpm test",
     "secrets": "betterleaks git --staged --redact --no-banner",

@@ -211,7 +211,7 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm exec playwright install --with-deps --no-shell chromium
       - run: pnpm test:browser
       - id: metrics
         if: ${{ !cancelled() }}

@@ -11,7 +11,7 @@ export default defineConfig({
   reporter: [["list"], ["json", { outputFile: "reports/browser/playwright.json" }]],
   projects: [
     {
-      name: "real-throttling",
+      name: "chromium-mv3",
     },
   ],
 });

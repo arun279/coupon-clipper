@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
-import { launchExtension } from "./harness.ts";
+import type { Page } from "@playwright/test";
+import { parse } from "parse5";
+import { at } from "../../src/shape.ts";
+import { expect, test } from "./harness.ts";
 
 const MARK = "cc-11111111-1111-4111-8111-111111111111";
 
@@ -8,8 +11,44 @@ interface ViewFixture {
   readonly name: string;
   readonly expectedHeading: string | RegExp;
   readonly stored: unknown;
-  readonly mode?: "offline" | "needs-access" | "already" | "no-answer";
+  readonly mode?: "offline" | "needs-access" | "already";
 }
+
+const templateViewOf = (node: unknown): string | undefined => {
+  if (at(node, "nodeName") !== "template") {
+    return undefined;
+  }
+  const attrs = at(node, "attrs");
+  if (!Array.isArray(attrs)) {
+    return undefined;
+  }
+  for (const attr of attrs) {
+    const val = at(attr, "value");
+    if (at(attr, "name") === "id" && typeof val === "string" && val.startsWith("state-")) {
+      return val.slice("state-".length);
+    }
+  }
+  return undefined;
+};
+
+const discoverTemplateViews = (): string[] => {
+  const doc = parse(readFileSync("dist/popup.html", "utf8"));
+  const views: string[] = [];
+  const walk = (node: unknown) => {
+    const view = templateViewOf(node);
+    if (view !== undefined) {
+      views.push(view);
+    }
+    const children = at(node, "childNodes");
+    if (Array.isArray(children)) {
+      for (const child of children) {
+        walk(child);
+      }
+    }
+  };
+  walk(doc);
+  return views.sort();
+};
 
 const makeFixtures = (now: number): readonly ViewFixture[] => {
   const baseRun = {
@@ -171,6 +210,17 @@ const makeFixtures = (now: number): readonly ViewFixture[] => {
   ];
 };
 
+const requireFixture = (
+  fixtures: readonly ViewFixture[],
+  mode: NonNullable<ViewFixture["mode"]>,
+): ViewFixture => {
+  const found = fixtures.find((f) => f.mode === mode);
+  if (found === undefined) {
+    throw new Error(`Missing a11y fixture for mode ${mode}`);
+  }
+  return found;
+};
+
 const scanView = async (page: Page, scheme: "light" | "dark", fixture: ViewFixture) => {
   await page.emulateMedia({ colorScheme: scheme });
   await expect(page.locator("h1")).toHaveText(fixture.expectedHeading, { timeout: 5_000 });
@@ -186,76 +236,71 @@ const scanView = async (page: Page, scheme: "light" | "dark", fixture: ViewFixtu
   ).toEqual([]);
 };
 
-test.describe("axe accessibility across all 16 popup views in light and dark schemes", () => {
-  test("passes 32 axe-core scans (16 views x light/dark) with zero violations and zero overflow", async () => {
-    const session = await launchExtension();
-    try {
-      const now = Date.now();
-      const fixtures = makeFixtures(now);
-      expect(fixtures).toHaveLength(16);
+test.describe("axe accessibility across every popup template view in light and dark schemes", () => {
+  test("passes axe-core scans for all discovered template views in both schemes with zero overflow", async ({
+    ext,
+  }) => {
+    const session = await ext.launch();
+    const templateViews = discoverTemplateViews();
+    const fixtures = makeFixtures(Date.now());
+    expect(fixtures.map((f) => f.name).sort()).toEqual(templateViews);
 
-      const basePopup = await session.openPopup();
-      const storedFixtures = fixtures.filter((f) => f.mode === undefined);
-      for (const fixture of storedFixtures) {
-        await basePopup.evaluate(async (state) => {
-          await chrome.storage.local.set({ state });
-        }, fixture.stored);
-        await scanView(basePopup, "light", fixture);
-        await scanView(basePopup, "dark", fixture);
-      }
+    let scans = 0;
+    const scanBoth = async (page: Page, fixture: ViewFixture) => {
+      await scanView(page, "light", fixture);
+      await scanView(page, "dark", fixture);
+      scans += 2;
+    };
 
-      const offlineFixture = fixtures.find((f) => f.mode === "offline");
-      if (offlineFixture !== undefined) {
-        await session.context.setOffline(true);
-        const offlinePage = await session.openPopup();
-        await scanView(offlinePage, "light", offlineFixture);
-        await scanView(offlinePage, "dark", offlineFixture);
-        await offlinePage.close();
-        await session.context.setOffline(false);
-      }
-
-      const accessFixture = fixtures.find((f) => f.mode === "needs-access");
-      if (accessFixture !== undefined) {
-        const accessPage = await session.context.newPage();
-        await accessPage.setViewportSize({ width: 340, height: 600 });
-        await accessPage.addInitScript(() => {
-          chrome.permissions.contains = async () => false;
-        });
-        await accessPage.goto(`chrome-extension://${session.extensionId}/popup.html`);
-        await scanView(accessPage, "light", accessFixture);
-        await scanView(accessPage, "dark", accessFixture);
-        await accessPage.close();
-      }
-
-      const alreadyFixture = fixtures.find((f) => f.mode === "already");
-      if (alreadyFixture !== undefined) {
-        await basePopup.evaluate(
-          async (state) => {
-            await chrome.storage.local.set({ state });
-          },
-          { schema: 1, run: null, last: null, sweep: [], resweep: [] },
-        );
-        const alreadyPage = await session.context.newPage();
-        await alreadyPage.setViewportSize({ width: 340, height: 600 });
-        await alreadyPage.addInitScript((activeState) => {
-          chrome.runtime.sendMessage = async (msg: unknown) => {
-            if (typeof msg === "object" && msg !== null && "type" in msg && msg.type === "clip") {
-              await chrome.storage.local.set({ state: activeState });
-              return { joined: true };
-            }
-            return { state: { schema: 1, run: null, last: null, sweep: [], resweep: [] } };
-          };
-        }, alreadyFixture.stored);
-        await alreadyPage.goto(`chrome-extension://${session.extensionId}/popup.html`);
-        await alreadyPage.getByRole("button", { name: "Clip all coupons" }).click();
-        await scanView(alreadyPage, "light", alreadyFixture);
-        await scanView(alreadyPage, "dark", alreadyFixture);
-        await alreadyPage.close();
-      }
-
-      expect(session.errors).toEqual([]);
-    } finally {
-      await session.close();
+    const basePopup = await session.openPopup();
+    for (const fixture of fixtures.filter((f) => f.mode === undefined)) {
+      await basePopup.evaluate(async (state) => {
+        await chrome.storage.local.set({ state });
+      }, fixture.stored);
+      await scanBoth(basePopup, fixture);
     }
+
+    const offlineFixture = requireFixture(fixtures, "offline");
+    await session.context.setOffline(true);
+    const offlinePage = await session.openPopup();
+    await scanBoth(offlinePage, offlineFixture);
+    await offlinePage.close();
+    await session.context.setOffline(false);
+
+    const accessFixture = requireFixture(fixtures, "needs-access");
+    const accessPage = await session.context.newPage();
+    await accessPage.setViewportSize({ width: 340, height: 600 });
+    await accessPage.addInitScript(() => {
+      chrome.permissions.contains = async () => false;
+    });
+    await accessPage.goto(`chrome-extension://${session.extensionId}/popup.html`);
+    await scanBoth(accessPage, accessFixture);
+    await accessPage.close();
+
+    const alreadyFixture = requireFixture(fixtures, "already");
+    await basePopup.evaluate(
+      async (state) => {
+        await chrome.storage.local.set({ state });
+      },
+      { schema: 1, run: null, last: null, sweep: [], resweep: [] },
+    );
+    const alreadyPage = await session.context.newPage();
+    await alreadyPage.setViewportSize({ width: 340, height: 600 });
+    await alreadyPage.addInitScript((activeState) => {
+      chrome.runtime.sendMessage = async (msg: unknown) => {
+        if (typeof msg === "object" && msg !== null && "type" in msg && msg.type === "clip") {
+          await chrome.storage.local.set({ state: activeState });
+          return { joined: true };
+        }
+        return { state: { schema: 1, run: null, last: null, sweep: [], resweep: [] } };
+      };
+    }, alreadyFixture.stored);
+    await alreadyPage.goto(`chrome-extension://${session.extensionId}/popup.html`);
+    await alreadyPage.getByRole("button", { name: "Clip all coupons" }).click();
+    await scanBoth(alreadyPage, alreadyFixture);
+    await alreadyPage.close();
+
+    expect(scans).toBe(templateViews.length * 2);
+    expect(session.errors).toEqual([]);
   });
 });

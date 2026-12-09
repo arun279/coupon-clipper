@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import {
   type Browser,
   type BrowserContext,
+  test as base,
   type CDPSession,
   chromium,
   expect,
@@ -20,96 +21,29 @@ import {
   makeCoupons,
 } from "./fake-kroger.ts";
 
-export interface Deferred {
-  readonly promise: Promise<void>;
-  readonly resolve: () => void;
-}
-
-export const deferred = (): Deferred => {
-  let done: (() => void) | null = null;
-  const promise = new Promise<void>((resolveDeferred) => {
-    done = resolveDeferred;
-  });
-  return {
-    promise,
-    resolve: () => {
-      done?.();
-    },
-  };
-};
-
-export const idleCounts = async (
-  session: ExtensionSession,
-  popup: Page,
-): Promise<{ readonly krogerTabs: number; readonly alarms: number }> => {
-  const snap = await session.readSnapshot(popup);
-  return {
-    krogerTabs: snap.tabUrls.filter((u) => u.startsWith("https://www.kroger.com/")).length,
-    alarms: snap.alarmNames.length,
-  };
-};
-
-export const expectCleanIdle = async (
-  session: ExtensionSession,
-  popup: Page,
-  expectedAlarms = 0,
-): Promise<void> => {
-  await expect
-    .poll(() => idleCounts(session, popup), { timeout: 10_000 })
-    .toEqual({ krogerTabs: 0, alarms: expectedAlarms });
-  expect(session.kroger.strayHosts).toEqual([]);
-  expect(session.errors).toEqual([]);
-};
-
-export const startGatedRun = async (
-  couponCount: number,
-): Promise<{
-  readonly session: ExtensionSession;
-  readonly popup: Page;
-  readonly releaseClips: () => void;
-}> => {
-  const clipGate = deferred();
-  const clipStarted = deferred();
-  const session = await launchExtension({
-    coupons: makeCoupons(couponCount),
-    clipGate: clipGate.promise,
-    onClipStart: () => {
-      clipStarted.resolve();
-    },
-  });
-  try {
-    const popup = await session.openPopup();
-    await popup.getByRole("button", { name: "Clip all coupons" }).click();
-    await clipStarted.promise;
-    return { session, popup, releaseClips: clipGate.resolve };
-  } catch (err) {
-    clipGate.resolve();
-    await session.close();
-    throw err;
-  }
-};
-
 interface ExtensionSnapshot {
-  readonly tabUrls: readonly string[];
   readonly alarmNames: readonly string[];
   readonly storageBytes: number;
   readonly rawState: unknown;
 }
 
 export interface ExtensionSession {
-  readonly browser: Browser;
   readonly context: BrowserContext;
-  readonly cdp: CDPSession;
   readonly extensionId: string;
-  readonly launchArgs: readonly string[];
   readonly kroger: FakeKrogerController;
   readonly errors: string[];
   readonly openPopup: () => Promise<Page>;
   readonly readSnapshot: (popup: Page) => Promise<ExtensionSnapshot>;
+  readonly webTabUrls: () => Promise<string[]>;
+  readonly workerTargetId: () => Promise<string>;
   readonly stopServiceWorker: () => Promise<void>;
   readonly measureWorkerHeap: () => Promise<number>;
   readonly measurePageHeap: (page: Page) => Promise<number>;
   readonly close: () => Promise<void>;
+}
+
+interface ExtensionFixture {
+  readonly launch: (scenario?: Partial<KrogerScenario>) => Promise<ExtensionSession>;
 }
 
 interface RawCdpClient {
@@ -125,30 +59,72 @@ interface RawCdpClient {
   readonly close: () => void;
 }
 
+export const USER_KROGER_URL = "https://www.kroger.com/savings/cl/coupons/";
+export const OLD_MARK_URL =
+  "https://www.kroger.com/savings/cl/coupons/#cc-00000000-0000-4000-8000-000000000000";
+
 const DIST_DIR = resolve("dist");
+
+export const withDeadline = async <T>(
+  promise: Promise<T>,
+  ms: number,
+  label: string,
+): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`${label} timed out after ${String(ms)}ms`));
+        }, ms);
+      }),
+    ]);
+  } finally {
+    if (timer !== undefined) {
+      clearTimeout(timer);
+    }
+  }
+};
 
 const readWsEndpoint = (proc: ChildProcess): Promise<string> =>
   new Promise((resolveUrl, rejectUrl) => {
     let buffer = "";
+    const finish = (cb: () => void) => {
+      clearTimeout(timer);
+      proc.stderr?.off("data", onChunk);
+      proc.off("exit", onExit);
+      proc.off("error", onError);
+      cb();
+    };
     const timer = setTimeout(() => {
-      rejectUrl(new Error(`Chromium did not emit DevTools ws URL within 20s:\n${buffer}`));
+      finish(() => {
+        rejectUrl(new Error(`Chromium did not emit DevTools ws URL within 20s:\n${buffer}`));
+      });
     }, 20_000);
-
     const onChunk = (chunk: Buffer) => {
       buffer += chunk.toString("utf8");
       const match = /DevTools listening on (ws:\/\/[^\s]+)/.exec(buffer);
-      if (match?.[1] !== undefined) {
-        clearTimeout(timer);
-        proc.stderr?.off("data", onChunk);
-        resolveUrl(match[1]);
+      const matched = match?.[1];
+      if (matched !== undefined) {
+        finish(() => {
+          resolveUrl(matched);
+        });
       }
     };
-
+    const onExit = (code: number | null) => {
+      finish(() => {
+        rejectUrl(new Error(`Chromium exited early (${String(code)}):\n${buffer}`));
+      });
+    };
+    const onError = (err: Error) => {
+      finish(() => {
+        rejectUrl(new Error(`Chromium failed to spawn: ${err.message}`));
+      });
+    };
     proc.stderr?.on("data", onChunk);
-    proc.once("exit", (code) => {
-      clearTimeout(timer);
-      rejectUrl(new Error(`Chromium exited early (${String(code)}):\n${buffer}`));
-    });
+    proc.once("exit", onExit);
+    proc.once("error", onError);
   });
 
 const unpackedExtensionId = (dir: string): string => {
@@ -235,6 +211,19 @@ const connectRawCdp = async (wsUrl: string): Promise<RawCdpClient> => {
   return { send, onEvent, close };
 };
 
+const toStringRecord = (value: unknown): Record<string, string> => {
+  const out: Record<string, string> = {};
+  if (!isObject(value)) {
+    return out;
+  }
+  for (const [k, v] of Object.entries(value)) {
+    if (typeof v === "string") {
+      out[k] = v;
+    }
+  }
+  return out;
+};
+
 const replyToFetch = async (
   rawCdp: RawCdpClient,
   requestId: string,
@@ -272,8 +261,11 @@ const attachFakeKroger = async (
     if (typeof requestId !== "string" || typeof method !== "string" || typeof url !== "string") {
       return;
     }
+    const postDataRaw = at(request, "postData");
+    const postData = typeof postDataRaw === "string" ? postDataRaw : undefined;
+    const headers = toStringRecord(at(request, "headers"));
     void kroger
-      .handleRequest(method, url)
+      .handleRequest({ method, url, headers, postData })
       .then((response) => replyToFetch(rawCdp, requestId, response))
       .catch(() =>
         rawCdp
@@ -286,17 +278,14 @@ const attachFakeKroger = async (
   });
 };
 
-const findExtensionTarget = async (
-  cdp: CDPSession,
-  extensionId: string,
-): Promise<{ readonly id: string; readonly targetId: string }> => {
+const findExtensionTargetId = async (cdp: CDPSession, extensionId: string): Promise<string> => {
   const expectedUrl = `chrome-extension://${extensionId}/background.js`;
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
     const response = await cdp.send("Target.getTargets");
     for (const info of response.targetInfos) {
       if (info.type === "service_worker" && info.url === expectedUrl) {
-        return { id: extensionId, targetId: info.targetId };
+        return info.targetId;
       }
     }
     await new Promise((r) => {
@@ -306,7 +295,13 @@ const findExtensionTarget = async (
   throw new Error(`Extension service worker ${expectedUrl} did not register within 15s`);
 };
 
-const watchWorkerExceptions = async (
+const isWebUrl = (url: string): boolean =>
+  url !== "" &&
+  url !== "about:blank" &&
+  !url.startsWith("chrome-extension://") &&
+  !url.startsWith("chrome://");
+
+const watchWorkerErrors = async (
   rawCdp: RawCdpClient,
   extensionId: string,
   errors: string[],
@@ -338,6 +333,20 @@ const watchWorkerExceptions = async (
     const message =
       typeof description === "string" ? description : typeof text === "string" ? text : "unknown";
     errors.push(`worker exception: ${message}`);
+  });
+
+  rawCdp.onEvent("Runtime.consoleAPICalled", (params, sessionId) => {
+    if (sessionId === undefined || !watchedSessions.has(sessionId)) {
+      return;
+    }
+    if (at(params, "type") !== "error") {
+      return;
+    }
+    const args = at(params, "args");
+    const parts = Array.isArray(args)
+      ? args.map((item) => String(at(item, "value") ?? at(item, "description") ?? "error"))
+      : ["error"];
+    errors.push(`worker console.error: ${parts.join(" ")}`);
   });
 
   rawCdp.onEvent("Target.targetCreated", (params) => {
@@ -393,23 +402,27 @@ const buildLaunchArgs = (userDataDir: string): string[] => {
   return args;
 };
 
-export const launchExtension = async (
+const launchExtension = async (
   initialScenario: Partial<KrogerScenario> = {},
 ): Promise<ExtensionSession> => {
   if (!existsSync(join(DIST_DIR, "manifest.json"))) {
     throw new Error("dist/manifest.json missing; run pnpm build before browser tests");
   }
   const userDataDir = mkdtempSync(join(tmpdir(), "cc-chrome-"));
-  const launchArgs = buildLaunchArgs(userDataDir);
-  const proc = spawn(chromium.executablePath(), launchArgs, {
-    stdio: ["ignore", "pipe", "pipe"],
+  const proc = spawn(chromium.executablePath(), buildLaunchArgs(userDataDir), {
+    stdio: ["ignore", "ignore", "pipe"],
   });
 
   let rawCdp: RawCdpClient | null = null;
   let browser: Browser | null = null;
   let cdp: CDPSession | null = null;
+  let closed = false;
 
   const close = async (): Promise<void> => {
+    if (closed) {
+      return;
+    }
+    closed = true;
     rawCdp?.close();
     await cdp?.detach().catch(() => undefined);
     await browser?.close().catch(() => undefined);
@@ -426,7 +439,7 @@ export const launchExtension = async (
         });
       });
     }
-    rmSync(userDataDir, { recursive: true, force: true });
+    rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   };
 
   try {
@@ -437,7 +450,7 @@ export const launchExtension = async (
     const extensionId = unpackedExtensionId(DIST_DIR);
 
     await attachFakeKroger(rawCdp, kroger);
-    await watchWorkerExceptions(rawCdp, extensionId, errors);
+    await watchWorkerErrors(rawCdp, extensionId, errors);
 
     browser = await chromium.connectOverCDP(wsUrl);
     const context = browser.contexts()[0];
@@ -457,9 +470,8 @@ export const launchExtension = async (
       });
     });
 
-    await findExtensionTarget(cdp, extensionId);
+    await findExtensionTargetId(cdp, extensionId);
 
-    const activeBrowser = browser;
     const activeCdp = cdp;
     const activeRawCdp = rawCdp;
 
@@ -472,27 +484,35 @@ export const launchExtension = async (
 
     const readSnapshot = async (popup: Page): Promise<ExtensionSnapshot> =>
       await popup.evaluate(async () => {
-        const [tabs, alarms, storageBytes, items] = await Promise.all([
-          chrome.tabs.query({}),
+        const [alarms, storageBytes, items] = await Promise.all([
           chrome.alarms.getAll(),
           chrome.storage.local.getBytesInUse(),
           chrome.storage.local.get("state"),
         ]);
         return {
-          tabUrls: tabs.map((t) => t.url ?? ""),
           alarmNames: alarms.map((a) => a.name),
           storageBytes,
           rawState: items.state,
         };
       });
 
+    const webTabUrls = async (): Promise<string[]> => {
+      const response = await activeCdp.send("Target.getTargets");
+      return response.targetInfos
+        .filter((info) => info.type === "page" && isWebUrl(info.url))
+        .map((info) => info.url)
+        .sort();
+    };
+
+    const workerTargetId = () => findExtensionTargetId(activeCdp, extensionId);
+
     const stopServiceWorker = async (): Promise<void> => {
-      const target = await findExtensionTarget(activeCdp, extensionId);
-      await activeCdp.send("Target.closeTarget", { targetId: target.targetId });
+      const targetId = await findExtensionTargetId(activeCdp, extensionId);
+      await activeCdp.send("Target.closeTarget", { targetId });
       const deadline = Date.now() + 5_000;
       while (Date.now() < deadline) {
         const response = await activeCdp.send("Target.getTargets");
-        const stillAlive = response.targetInfos.some((info) => info.targetId === target.targetId);
+        const stillAlive = response.targetInfos.some((info) => info.targetId === targetId);
         if (!stillAlive) {
           return;
         }
@@ -504,8 +524,8 @@ export const launchExtension = async (
     };
 
     const measureWorkerHeap = async (): Promise<number> => {
-      const target = await findExtensionTarget(activeCdp, extensionId);
-      const usage = await runWorkerCommands(activeRawCdp, target.targetId, [
+      const targetId = await findExtensionTargetId(activeCdp, extensionId);
+      const usage = await runWorkerCommands(activeRawCdp, targetId, [
         "HeapProfiler.enable",
         "HeapProfiler.collectGarbage",
         "Runtime.getHeapUsage",
@@ -530,15 +550,14 @@ export const launchExtension = async (
     };
 
     return {
-      browser: activeBrowser,
       context,
-      cdp: activeCdp,
       extensionId,
-      launchArgs,
       kroger,
       errors,
       openPopup,
       readSnapshot,
+      webTabUrls,
+      workerTargetId,
       stopServiceWorker,
       measureWorkerHeap,
       measurePageHeap,
@@ -548,4 +567,78 @@ export const launchExtension = async (
     await close();
     throw err;
   }
+};
+
+export const test = base.extend<{ ext: ExtensionFixture }>({
+  ext: async ({ browserName: _unused }, use) => {
+    const sessions: ExtensionSession[] = [];
+    const launch = async (scenario: Partial<KrogerScenario> = {}): Promise<ExtensionSession> => {
+      const session = await launchExtension(scenario);
+      sessions.push(session);
+      return session;
+    };
+    try {
+      await use({ launch });
+    } finally {
+      await Promise.allSettled(sessions.map((s) => s.close()));
+    }
+  },
+});
+
+export { expect };
+
+export const expectCleanIdle = async (
+  session: ExtensionSession,
+  popup: Page,
+  expectedAlarms = 0,
+  expectedWebTabs: readonly string[] = [],
+): Promise<void> => {
+  await expect
+    .poll(
+      async () => {
+        const [snap, webTabs] = await Promise.all([
+          session.readSnapshot(popup),
+          session.webTabUrls(),
+        ]);
+        return { webTabs, alarms: snap.alarmNames.length };
+      },
+      { timeout: 10_000 },
+    )
+    .toEqual({ webTabs: [...expectedWebTabs].sort(), alarms: expectedAlarms });
+  expect(session.kroger.strayHosts).toEqual([]);
+  expect(session.errors).toEqual([]);
+};
+
+export const startGatedRun = async (
+  ext: ExtensionFixture,
+  couponCount: number,
+  options: {
+    readonly waitInFlight?: number;
+    readonly preOpenUrls?: readonly string[];
+  } = {},
+): Promise<{
+  readonly session: ExtensionSession;
+  readonly popup: Page;
+  readonly releaseClips: () => void;
+}> => {
+  const clipGate = Promise.withResolvers<void>();
+  const clipReady = Promise.withResolvers<void>();
+  const targetInFlight = options.waitInFlight ?? 1;
+  const session = await ext.launch({
+    coupons: makeCoupons(couponCount),
+    clipGate: clipGate.promise,
+    onClipStart: (inFlight) => {
+      if (inFlight >= targetInFlight) {
+        clipReady.resolve();
+      }
+    },
+  });
+  for (const url of options.preOpenUrls ?? []) {
+    const tab = await session.context.newPage();
+    await tab.goto(url);
+  }
+  const popup = await session.openPopup();
+  await popup.getByRole("button", { name: "Clip all coupons" }).click();
+  await withDeadline(clipReady.promise, 15_000, "waiting for gated clips to start");
+  return { session, popup, releaseClips: clipGate.resolve };
 };
