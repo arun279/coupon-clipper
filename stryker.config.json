@@ -5,7 +5,7 @@
   "tsconfigFile": "stryker.tsconfig.missing.json",
   "mutate": [
     "src/**/*.ts",
-    "site/version.ts",
+    "site/**/*.ts",
     "scripts/mutation-score.ts",
     "scripts/comment-counters.ts",
     "scripts/tlc-verdict.ts",

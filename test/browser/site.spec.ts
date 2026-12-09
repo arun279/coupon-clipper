@@ -2,9 +2,19 @@ import { existsSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { extname, join, resolve } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
-import { type Browser, test as base, chromium, expect, type Page } from "@playwright/test";
+import {
+  type Browser,
+  test as base,
+  chromium,
+  expect,
+  type Page,
+  type Response,
+} from "@playwright/test";
 
 const SITE_DIST = resolve("dist-site");
+
+const EXPECTED_CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 interface HeaderRule {
   readonly path: string;
@@ -105,6 +115,22 @@ const watchPageErrors = (page: Page, errors: string[]) => {
   });
 };
 
+const assertSecurityHeaders = (response: Response | null) => {
+  expect(response).not.toBeNull();
+  if (response === null) {
+    return;
+  }
+  const headers = response.headers();
+  expect(headers["content-security-policy"]).toBe(EXPECTED_CSP);
+  expect(headers["referrer-policy"]).toBe("no-referrer");
+  expect(headers["x-content-type-options"]).toBe("nosniff");
+  expect(headers["x-frame-options"]).toBe("DENY");
+  expect(headers["permissions-policy"]).toBe(
+    "camera=(), microphone=(), geolocation=(), payment=()",
+  );
+  expect(headers["cross-origin-opener-policy"]).toBe("same-origin");
+};
+
 const test = base.extend<{ site: SiteFixture }>({
   site: async ({ browserName: _fixtureScope }, use) => {
     let server: Awaited<ReturnType<typeof startSiteServer>> | null = null;
@@ -119,7 +145,7 @@ const test = base.extend<{ site: SiteFixture }>({
       if (process.platform === "linux" && process.env.CI === "true") {
         args.push("--no-sandbox");
       }
-      browser = await chromium.launch({ args });
+      browser = await chromium.launch({ channel: "chromium", args });
       await use({ baseUrl: server.baseUrl, browser });
     } finally {
       await browser?.close().catch(() => undefined);
@@ -143,7 +169,7 @@ const scanPage = async (page: Page, scheme: "light" | "dark", label: string) => 
 };
 
 test.describe("install page accessibility, CSP, interactive flows, and zip download", () => {
-  test("passes 6 axe-core scans across desktop Edge/Chrome and mobile phone in light and dark schemes", async ({
+  test("enforces strict CSP headers and passes axe scans across desktop and mobile", async ({
     site,
   }) => {
     const errors: string[] = [];
@@ -155,7 +181,8 @@ test.describe("install page accessibility, CSP, interactive flows, and zip downl
     try {
       const page = await desktop.newPage();
       watchPageErrors(page, errors);
-      await page.goto(site.baseUrl);
+      const navResponse = await page.goto(site.baseUrl);
+      assertSecurityHeaders(navResponse);
       await expect(page.locator("#b-edge")).toBeChecked();
       await scanPage(page, "light", "desktop-edge");
       await scanPage(page, "dark", "desktop-edge");
@@ -164,6 +191,29 @@ test.describe("install page accessibility, CSP, interactive flows, and zip downl
       await expect(page.locator("#addr-chrome")).toBeVisible();
       await scanPage(page, "light", "desktop-chrome");
       await scanPage(page, "dark", "desktop-chrome");
+
+      const cspPage = await desktop.newPage();
+      await cspPage.goto(site.baseUrl);
+      const cspResult = await cspPage.evaluate(
+        () =>
+          new Promise<{ directive: string; ran: boolean }>((resolveProbe) => {
+            document.addEventListener(
+              "securitypolicyviolation",
+              (event) => {
+                resolveProbe({
+                  directive: event.effectiveDirective,
+                  ran: document.documentElement.dataset.cspBroken === "yes",
+                });
+              },
+              { once: true },
+            );
+            const script = document.createElement("script");
+            script.textContent = 'document.documentElement.dataset.cspBroken = "yes";';
+            document.head.append(script);
+          }),
+      );
+      expect(cspResult.ran).toBe(false);
+      expect(cspResult.directive).toContain("script-src");
     } finally {
       await desktop.close();
     }
@@ -177,21 +227,34 @@ test.describe("install page accessibility, CSP, interactive flows, and zip downl
     try {
       const phonePage = await mobile.newPage();
       watchPageErrors(phonePage, errors);
-      await phonePage.goto(site.baseUrl);
+      await phonePage.addInitScript(() => {
+        Object.defineProperty(navigator, "share", { value: undefined });
+      });
+      await phonePage.goto(`${site.baseUrl}/?have=0.9.0#update`);
       await expect(phonePage.locator("#phone")).toBeVisible();
       await expect(phonePage.locator("#copy-link")).toBeVisible();
       await expect(phonePage.locator("#share")).toBeHidden();
+      await expect(phonePage.locator("#update-ready")).toBeInViewport();
       await scanPage(phonePage, "light", "mobile-phone");
       await scanPage(phonePage, "dark", "mobile-phone");
 
       const sharePage = await mobile.newPage();
       watchPageErrors(sharePage, errors);
       await sharePage.addInitScript(() => {
-        Object.defineProperty(navigator, "share", { value: () => Promise.resolve() });
+        Object.defineProperty(navigator, "share", {
+          value: (data: { title?: string; url?: string }) => {
+            document.documentElement.dataset.shared = JSON.stringify(data);
+            return Promise.resolve();
+          },
+        });
       });
       await sharePage.goto(site.baseUrl);
       await expect(sharePage.locator("#share")).toBeVisible();
       await expect(sharePage.locator("#copy-link")).toBeHidden();
+      await sharePage.locator("#share").click();
+      await expect
+        .poll(() => sharePage.evaluate(() => document.documentElement.dataset.shared))
+        .toBe(JSON.stringify({ title: "Coupon Clipper", url: site.baseUrl }));
     } finally {
       await mobile.close();
     }
@@ -199,7 +262,7 @@ test.describe("install page accessibility, CSP, interactive flows, and zip downl
     expect(errors).toEqual([]);
   });
 
-  test("handles update notices, copy with fallback, browser switch, and serves the exact zip", async ({
+  test("shows in-viewport update notices, copy fallbacks, browser detection, and exact zip", async ({
     site,
   }) => {
     const errors: string[] = [];
@@ -212,11 +275,13 @@ test.describe("install page accessibility, CSP, interactive flows, and zip downl
       watchPageErrors(page, errors);
 
       await page.goto(`${site.baseUrl}/?have=0.9.0#update`);
-      await expect(page.locator("#update-ready")).toBeVisible();
+      await expect(page.locator("#update-ready")).toBeInViewport();
       await expect(page.locator("#update-none")).toBeHidden();
+      await scanPage(page, "light", "desktop-update-ready");
+      await scanPage(page, "dark", "desktop-update-ready");
 
       await page.goto(`${site.baseUrl}/?have=1.0.0#update`);
-      await expect(page.locator("#update-none")).toBeVisible();
+      await expect(page.locator("#update-none")).toBeInViewport();
       await expect(page.locator("#update-ready")).toBeHidden();
 
       await page.goto(`${site.baseUrl}/?have=not-a-version`);
@@ -230,6 +295,7 @@ test.describe("install page accessibility, CSP, interactive flows, and zip downl
       await expect(page.locator("#say")).toHaveText("Copied edge://extensions");
 
       const fallbackPage = await context.newPage();
+      watchPageErrors(fallbackPage, errors);
       await fallbackPage.addInitScript(() => {
         Object.defineProperty(navigator, "clipboard", {
           value: { writeText: () => Promise.reject(new Error("denied")) },
@@ -244,11 +310,26 @@ test.describe("install page accessibility, CSP, interactive flows, and zip downl
       const selected = await fallbackPage.evaluate(() => getSelection()?.toString() ?? "");
       expect(selected).toBe("chrome://extensions");
 
+      const noClipboardPage = await context.newPage();
+      watchPageErrors(noClipboardPage, errors);
+      await noClipboardPage.addInitScript(() => {
+        Object.defineProperty(navigator, "clipboard", { value: undefined });
+      });
+      await noClipboardPage.goto(site.baseUrl);
+      await noClipboardPage.locator("#b-edge").check();
+      await noClipboardPage.locator('button[data-copy="edge://extensions"]').click();
+      await expect(noClipboardPage.locator("#say")).toHaveText(
+        "Copy didn't work. The text is selected so you can copy it yourself.",
+      );
+      const absentSelected = await noClipboardPage.evaluate(() => getSelection()?.toString() ?? "");
+      expect(absentSelected).toBe("edge://extensions");
+
       const response = await context.request.get(`${site.baseUrl}/coupon-clipper.zip`);
       expect(response.status()).toBe(200);
       expect(response.headers()["content-disposition"]).toBe(
         'attachment; filename="coupon-clipper.zip"',
       );
+      expect(response.headers()["cache-control"]).toBe("no-cache");
       const downloaded = await response.body();
       expect(downloaded.equals(readFileSync("coupon-clipper.zip"))).toBe(true);
 

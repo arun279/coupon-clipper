@@ -1,4 +1,3 @@
-import { at } from "../src/shape.ts";
 import { resolveUpdateNotice } from "./version.ts";
 
 const say = document.getElementById("say");
@@ -17,21 +16,10 @@ const showUpdateNotice = () => {
   }
 };
 
-const isPhone = (): boolean => {
-  const mobile = at(navigator, "userAgentData", "mobile");
-  if (typeof mobile === "boolean") {
-    return mobile;
-  }
-  return /Android|iPhone|iPad|iPod/.test(navigator.userAgent);
-};
+const isPhone = (): boolean => /Android|iPhone|iPad|iPod/.test(navigator.userAgent);
 
-const isChrome = (): boolean => {
-  const brands = at(navigator, "userAgentData", "brands");
-  if (Array.isArray(brands)) {
-    return brands.some((entry) => at(entry, "brand") === "Google Chrome");
-  }
-  return /Chrome\//.test(navigator.userAgent) && !/Edg\//.test(navigator.userAgent);
-};
+const isChrome = (): boolean =>
+  /Chrome\//.test(navigator.userAgent) && !/Edg\//.test(navigator.userAgent);
 
 const selectText = (id: string) => {
   const target = document.getElementById(id);
@@ -45,12 +33,28 @@ const selectText = (id: string) => {
   selection.addRange(range);
 };
 
+const fallbackCopy = (button: HTMLButtonElement) => {
+  if (button.dataset.select !== undefined) {
+    selectText(button.dataset.select);
+  }
+  if (say !== null) {
+    say.textContent = "Copy didn't work. The text is selected so you can copy it yourself.";
+  }
+};
+
+const readClipboard = (): Partial<Clipboard> | undefined => navigator.clipboard;
+
 const copyFromButton = (button: HTMLButtonElement) => {
   const text = button.dataset.copy;
   if (text === undefined) {
     return;
   }
-  navigator.clipboard.writeText(text).then(
+  const clipboard = readClipboard();
+  if (typeof clipboard?.writeText !== "function") {
+    fallbackCopy(button);
+    return;
+  }
+  clipboard.writeText(text).then(
     () => {
       if (say !== null) {
         say.textContent = `Copied ${text}`;
@@ -58,12 +62,7 @@ const copyFromButton = (button: HTMLButtonElement) => {
       button.textContent = "Copied";
     },
     () => {
-      if (button.dataset.select !== undefined) {
-        selectText(button.dataset.select);
-      }
-      if (say !== null) {
-        say.textContent = "Copy didn't work. The text is selected so you can copy it yourself.";
-      }
+      fallbackCopy(button);
     },
   );
 };

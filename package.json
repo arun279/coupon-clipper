@@ -34,7 +34,7 @@
     "signatures": "pnpm audit signatures",
     "sast": "opengrep scan --config security-rules.yml --error .",
     "release-check": "pnpm check && pnpm fuzz && pnpm test:browser && pnpm secrets-history && pnpm mutation && pnpm model && pnpm model:controls && pnpm vulnerabilities && pnpm signatures && pnpm sast",
-    "deploy": "pnpm release-check && pnpm dlx --allow-build=esbuild --allow-build=workerd wrangler@4.169.0 deploy"
+    "deploy:site": "pnpm release-check && wrangler deploy"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
@@ -58,6 +58,7 @@
     "parse5": "8.1.1",
     "typescript": "7.0.2",
     "vitest": "5.1.1",
+    "wrangler": "4.169.0",
     "yaml": "2.9.1"
   },
   "devEngines": {

@@ -210,7 +210,10 @@ h1 {
 }
 
 body:has(#b-edge:checked) .chrome,
-body:has(#b-chrome:checked) .edge,
+body:has(#b-chrome:checked) .edge {
+  display: none;
+}
+
 .phone-only {
   display: none;
 }
@@ -348,6 +351,10 @@ body:has(#b-chrome:checked) .edge,
   color: var(--soft);
 }
 
+.more .notice {
+  color: var(--ink);
+}
+
 .more strong {
   color: var(--ink);
   font-weight: 600;
@@ -426,7 +433,6 @@ body:has(#b-chrome:checked) .edge,
   font-size: 0.8125rem;
 }
 
-[hidden],
-.phone .btn[hidden] {
+[hidden] {
   display: none;
 }

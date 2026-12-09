@@ -9,7 +9,7 @@ const SITE_DIST = "dist-site";
 
 const SITE_HEADERS = [
   "/*",
-  "  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  "  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
   "  Referrer-Policy: no-referrer",
   "  X-Content-Type-Options: nosniff",
   "  X-Frame-Options: DENY",
@@ -48,7 +48,7 @@ export const buildSite = async (): Promise<void> => {
     bundle: true,
     minify: true,
     format: "esm",
-    target: ["chrome120", "safari16", "firefox120"],
+    target: ["chrome120", "safari16", "firefox121"],
     sourcemap: false,
     legalComments: "none",
     charset: "utf8",
@@ -59,7 +59,7 @@ export const buildSite = async (): Promise<void> => {
     outfile: join(SITE_DIST, "install.css"),
     bundle: false,
     minify: true,
-    target: ["chrome120", "safari16", "firefox120"],
+    target: ["chrome120", "safari16", "firefox121"],
     sourcemap: false,
     legalComments: "none",
   });
