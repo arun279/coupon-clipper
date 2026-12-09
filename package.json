@@ -23,6 +23,7 @@
     "tools": "node scripts/check-tools.ts shfmt shellcheck actionlint zizmor",
     "shell": "git ls-files -z '*.sh' | xargs -0 shfmt -d -i 2 && git ls-files -z '*.sh' | xargs -0 shellcheck",
     "test": "vitest run --coverage",
+    "test:browser": "pnpm build && playwright test",
     "fuzz": "FUZZ=release vitest run",
     "check": "pnpm tools && pnpm lint && pnpm typecheck && pnpm deadcode && pnpm deadcode:prod && pnpm duplication && pnpm spelling && pnpm comments && pnpm architecture && pnpm shell && pnpm workflows && pnpm package && pnpm size && pnpm test",
     "secrets": "betterleaks git --staged --redact --no-banner",
@@ -31,11 +32,13 @@
     "vulnerabilities": "osv-scanner scan source --lockfile pnpm-lock.yaml",
     "signatures": "pnpm audit signatures",
     "sast": "opengrep scan --config security-rules.yml --error .",
-    "release-check": "pnpm check && pnpm fuzz && pnpm secrets-history && pnpm mutation && pnpm model && pnpm model:controls && pnpm vulnerabilities && pnpm signatures && pnpm sast"
+    "release-check": "pnpm check && pnpm fuzz && pnpm test:browser && pnpm secrets-history && pnpm mutation && pnpm model && pnpm model:controls && pnpm vulnerabilities && pnpm signatures && pnpm sast"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@biomejs/biome": "2.6.9",
     "@csstools/css-tokenizer": "4.0.3",
+    "@playwright/test": "1.65.2",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
     "@types/chrome": "0.3.8",

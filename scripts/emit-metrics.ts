@@ -5,6 +5,7 @@ import { expectedMutatedFiles } from "./mutation-groups.ts";
 import {
   mergeMetricFloors,
   parseMetricFloor,
+  summarizeBrowser,
   summarizeBundle,
   summarizeCoverage,
   summarizeMutation,
@@ -19,9 +20,7 @@ const writeOutput = (payload: string) => {
   }
 };
 
-const kind = process.argv[2];
-
-if (kind === "bundle") {
+const emitBundle = () => {
   if (existsSync(".size-limit.json") && existsSync("coupon-clipper.zip")) {
     const budgets = parseSizeBudgets(JSON.parse(readFileSync(".size-limit.json", "utf8")));
     if (budgets !== undefined) {
@@ -31,7 +30,23 @@ if (kind === "bundle") {
       }
     }
   }
-} else if (kind === "mutation-merge") {
+};
+
+const emitBrowser = () => {
+  const pwPath = "reports/browser/playwright.json";
+  const fpPath = "reports/browser/footprint.json";
+  if (existsSync(pwPath) && existsSync(fpPath)) {
+    const summary = summarizeBrowser(
+      JSON.parse(readFileSync(pwPath, "utf8")),
+      JSON.parse(readFileSync(fpPath, "utf8")),
+    );
+    if (summary !== undefined) {
+      writeOutput(JSON.stringify(summary));
+    }
+  }
+};
+
+const emitMutationMerge = () => {
   const results = [process.env.ENGINE_RESULT, process.env.UI_RESULT, process.env.SCRIPTS_RESULT];
   const merged = mergeMetricFloors(
     [
@@ -47,24 +62,38 @@ if (kind === "bundle") {
   if (!results.every((value) => value === "success") || merged === undefined) {
     process.exitCode = 1;
   }
-} else {
+};
+
+const emitReportFloor = (metricKind: string | undefined) => {
   const reportPath =
-    kind === "coverage"
+    metricKind === "coverage"
       ? "coverage/coverage-summary.json"
-      : kind === "mutation"
+      : metricKind === "mutation"
         ? "reports/mutation/mutation.json"
         : undefined;
   if (reportPath === undefined) {
-    throw new Error(`unknown metric kind: ${kind ?? "missing"}`);
+    throw new Error(`unknown metric kind: ${metricKind ?? "missing"}`);
   }
   if (existsSync(reportPath)) {
     const raw: unknown = JSON.parse(readFileSync(reportPath, "utf8"));
     const summary =
-      kind === "coverage"
+      metricKind === "coverage"
         ? summarizeCoverage(raw, `${process.cwd()}${sep}`)
         : summarizeMutation(raw);
     if (summary !== undefined) {
       writeOutput(JSON.stringify(summary));
     }
   }
+};
+
+const kind = process.argv[2];
+
+if (kind === "bundle") {
+  emitBundle();
+} else if (kind === "browser") {
+  emitBrowser();
+} else if (kind === "mutation-merge") {
+  emitMutationMerge();
+} else {
+  emitReportFloor(kind);
 }

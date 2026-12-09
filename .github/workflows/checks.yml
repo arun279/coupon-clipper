@@ -195,10 +195,32 @@ jobs:
           RESULT: ${{ needs.model-shard.result }}
         run: test "$RESULT" = success
 
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      browser: ${{ steps.metrics.outputs.summary }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: $/.github/actions/setup
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:browser
+      - id: metrics
+        if: ${{ !cancelled() }}
+        run: node scripts/emit-metrics.ts browser
+
   scorecard:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    needs: [gates, mutation, security, model]
+    needs: [gates, mutation, security, model, browser]
     if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     permissions:
       contents: read
@@ -218,9 +240,11 @@ jobs:
           MUTATION_RESULT: ${{ needs.mutation.result }}
           SECURITY_RESULT: ${{ needs.security.result }}
           MODEL_RESULT: ${{ needs.model.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
           COVERAGE_JSON: ${{ needs.gates.outputs.coverage }}
           BUNDLE_JSON: ${{ needs.gates.outputs.bundle }}
           MUTATION_JSON: ${{ needs.mutation.outputs.mutation }}
+          BROWSER_JSON: ${{ needs.browser.outputs.browser }}
           OUTPUT_FILE: ${{ runner.temp }}/scorecard.md
         run: node scripts/render-scorecard.ts
       - if: github.event.pull_request.head.repo.full_name == github.repository
@@ -234,5 +258,6 @@ jobs:
           MUTATION: ${{ needs.mutation.result }}
           SECURITY: ${{ needs.security.result }}
           MODEL: ${{ needs.model.result }}
+          BROWSER: ${{ needs.browser.result }}
           SCORECARD: ${{ steps.render.outputs.status }}
-        run: scripts/check-job-results.sh "$GATES" "$MUTATION" "$SECURITY" "$MODEL" "$SCORECARD"
+        run: scripts/check-job-results.sh "$GATES" "$MUTATION" "$SECURITY" "$MODEL" "$BROWSER" "$SCORECARD"

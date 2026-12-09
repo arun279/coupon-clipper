@@ -27,6 +27,7 @@ const ALLOWED_NON_AGGREGATOR_STEP_IFS = new Map<string, string>([
   ["gates:node scripts/emit-metrics.ts coverage", expr("!cancelled()")],
   ["gates:node scripts/emit-metrics.ts bundle", expr("!cancelled()")],
   ["gates:pnpm fuzz", "github.event_name == 'push'"],
+  ["browser:node scripts/emit-metrics.ts browser", expr("!cancelled()")],
   ...MUTATION_GROUP_NAMES.map((group): readonly [string, string] => [
     `mutation-${group}:node scripts/emit-metrics.ts mutation`,
     expr("!cancelled()"),
@@ -100,7 +101,7 @@ const EXPECTED_MODEL_JOB = {
 const EXPECTED_SCORECARD_JOB = {
   "runs-on": "ubuntu-24.04",
   "timeout-minutes": 5,
-  needs: ["gates", "mutation", "security", "model"],
+  needs: ["gates", "mutation", "security", "model", "browser"],
   if: expr("!cancelled() && github.event_name == 'pull_request'"),
   permissions: { contents: "read", "pull-requests": "write" },
   steps: [
@@ -113,9 +114,11 @@ const EXPECTED_SCORECARD_JOB = {
         MUTATION_RESULT: expr("needs.mutation.result"),
         SECURITY_RESULT: expr("needs.security.result"),
         MODEL_RESULT: expr("needs.model.result"),
+        BROWSER_RESULT: expr("needs.browser.result"),
         COVERAGE_JSON: expr("needs.gates.outputs.coverage"),
         BUNDLE_JSON: expr("needs.gates.outputs.bundle"),
         MUTATION_JSON: expr("needs.mutation.outputs.mutation"),
+        BROWSER_JSON: expr("needs.browser.outputs.browser"),
         OUTPUT_FILE: `${expr("runner.temp")}/scorecard.md`,
       },
       run: "node scripts/render-scorecard.ts",
@@ -135,9 +138,10 @@ const EXPECTED_SCORECARD_JOB = {
         MUTATION: expr("needs.mutation.result"),
         SECURITY: expr("needs.security.result"),
         MODEL: expr("needs.model.result"),
+        BROWSER: expr("needs.browser.result"),
         SCORECARD: expr("steps.render.outputs.status"),
       },
-      run: 'scripts/check-job-results.sh "$GATES" "$MUTATION" "$SECURITY" "$MODEL" "$SCORECARD"',
+      run: 'scripts/check-job-results.sh "$GATES" "$MUTATION" "$SECURITY" "$MODEL" "$BROWSER" "$SCORECARD"',
     },
   ],
 };

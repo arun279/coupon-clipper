@@ -1,6 +1,12 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "entry": ["src/background.ts!", "src/popup-page.ts!", "test/**/*.test.ts"],
+  "entry": [
+    "src/background.ts!",
+    "src/popup-page.ts!",
+    "test/**/*.test.ts",
+    "test/browser/**/*.spec.ts",
+    "playwright.config.ts"
+  ],
   "project": ["src/**/*.ts!", "test/**/*.ts", "*.ts"],
   "ignoreBinaries": [
     "actionlint",
