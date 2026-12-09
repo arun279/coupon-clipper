@@ -538,7 +538,12 @@ describe("createPopupController", () => {
     clipRace.resolve({ locked: true, state: activeStored(false) });
     await Promise.all([pA, pB, pStopEarly]);
     expect(hDouble.rendered.at(-1)?.state).toBe("done");
+  });
 
+  it("keeps pre-run Stop from poisoning clip errors, delayed hello, or next Start", async () => {
+    const preRunClipGate = createGate<unknown>();
+    const secondStartGate = createGate<unknown>();
+    let preRunClipCalls = 0;
     const hPreRunStop = makeHarness({
       sendMessage: async (message) => {
         if (message.type === "hello") {
@@ -547,15 +552,30 @@ describe("createPopupController", () => {
         if (message.type === "stop") {
           return { ok: true };
         }
-        return { error: "interrupted" };
+        preRunClipCalls += 1;
+        return preRunClipCalls === 1 ? await preRunClipGate.promise : await secondStartGate.promise;
       },
     });
     const cPreRunStop = createPopupController(hPreRunStop.env);
     await cPreRunStop.init();
+    const flushTicks = async () => {
+      for (let i = 0; i < 8; i += 1) {
+        await Promise.resolve();
+      }
+    };
     const pFirstStart = cPreRunStop.start();
-    const pFirstStop = cPreRunStop.stop();
-    await Promise.all([pFirstStart, pFirstStop]);
+    await flushTicks();
+    expect(hPreRunStop.rendered.at(-1)?.state).toBe("checking");
+    await cPreRunStop.stop();
+    expect(hPreRunStop.rendered.at(-1)?.state).toBe("checking");
+    preRunClipGate.resolve({ error: "interrupted" });
+    await pFirstStart;
     expect(hPreRunStop.rendered.at(-1)?.state).toBe("error");
+    const pSecondStart = cPreRunStop.start();
+    await flushTicks();
+    expect(hPreRunStop.rendered.at(-1)?.state).toBe("checking");
+    secondStartGate.resolve({ started: true });
+    await pSecondStart;
     hPreRunStop.emitStorage(activeStored(false));
     expect(hPreRunStop.rendered.at(-1)?.state).toBe("running");
 

@@ -1,7 +1,6 @@
-import { readFileSync } from "node:fs";
+import { globSync, readFileSync } from "node:fs";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { collectSourceFiles } from "../scripts/architecture.ts";
 import {
   expectedMutatedFiles,
   isMutationGroup,
@@ -147,10 +146,8 @@ describe("scoreOf", () => {
     const configured: string[] = [];
     if (Array.isArray(mutate)) {
       for (const entry of mutate) {
-        if (entry === "src/**/*.ts") {
-          configured.push(...collectSourceFiles("src").keys());
-        } else if (typeof entry === "string") {
-          configured.push(entry);
+        if (typeof entry === "string") {
+          configured.push(...globSync(entry).map((path) => path.replaceAll("\\", "/")));
         }
       }
     }
