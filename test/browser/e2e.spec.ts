@@ -130,19 +130,41 @@ test.describe("built MV3 extension end-to-end flows", () => {
     if (typeof retryAt !== "number" || typeof blockedAt !== "number") {
       throw new Error("Expected numeric retryAt and blockedAt after HTTP 429");
     }
-    expect(retryAt - blockedAt).toBeGreaterThanOrEqual(2_850);
+    expect(retryAt - blockedAt).toBeGreaterThanOrEqual(2_950);
     expect(retryAt - blockedAt).toBeLessThanOrEqual(3_500);
 
     await expectCleanIdle(session, popup, 0, [USER_KROGER_URL, OLD_MARK_URL]);
-    const waitBeforeExpiry = retryAt - Date.now() - 500;
-    if (waitBeforeExpiry > 0) {
-      await new Promise((r) => {
-        setTimeout(r, waitBeforeExpiry);
-      });
-    }
-    await expect(retryBtn).toBeDisabled();
-    await expect(retryBtn).toBeEnabled({ timeout: 5_000 });
-    expect(Date.now()).toBeGreaterThanOrEqual(retryAt - 50);
+    const unlockedAt = await withDeadline(
+      popup.evaluate(
+        () =>
+          new Promise<number>((resolveUnlock) => {
+            const readButton = () =>
+              document.querySelector<HTMLButtonElement>('button[data-action="start"]');
+            const initial = readButton();
+            if (initial !== null && !initial.disabled) {
+              resolveUnlock(Date.now());
+              return;
+            }
+            const observer = new MutationObserver(() => {
+              const current = readButton();
+              if (current !== null && !current.disabled) {
+                observer.disconnect();
+                resolveUnlock(Date.now());
+              }
+            });
+            observer.observe(document.body, {
+              subtree: true,
+              childList: true,
+              attributes: true,
+              attributeFilter: ["disabled"],
+            });
+          }),
+      ),
+      5_000,
+      "waiting for Try again button unlock",
+    );
+    expect(unlockedAt).toBeGreaterThanOrEqual(retryAt);
+    await expect(retryBtn).toBeEnabled();
   });
 
   test("halts on API drift before clipping, closes signed-out tab, and stops launching queued clips on Stop", async ({

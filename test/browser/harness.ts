@@ -414,30 +414,29 @@ const launchExtension = async (
   let rawCdp: RawCdpClient | null = null;
   let browser: Browser | null = null;
   let cdp: CDPSession | null = null;
-  let closed = false;
+  let closePromise: Promise<void> | null = null;
 
-  const close = async (): Promise<void> => {
-    if (closed) {
-      return;
-    }
-    closed = true;
-    rawCdp?.close();
-    await cdp?.detach().catch(() => undefined);
-    await browser?.close().catch(() => undefined);
-    if (proc.exitCode === null && proc.signalCode === null) {
-      proc.kill("SIGTERM");
-      await new Promise<void>((done) => {
-        const killTimer = setTimeout(() => {
-          proc.kill("SIGKILL");
-          done();
-        }, 3_000);
-        proc.once("exit", () => {
-          clearTimeout(killTimer);
-          done();
+  const close = (): Promise<void> => {
+    closePromise ??= (async () => {
+      rawCdp?.close();
+      await cdp?.detach().catch(() => undefined);
+      await browser?.close().catch(() => undefined);
+      if (proc.exitCode === null && proc.signalCode === null) {
+        proc.kill("SIGTERM");
+        await new Promise<void>((done) => {
+          const killTimer = setTimeout(() => {
+            proc.kill("SIGKILL");
+            done();
+          }, 3_000);
+          proc.once("exit", () => {
+            clearTimeout(killTimer);
+            done();
+          });
         });
-      });
-    }
-    rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      }
+      rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    })();
+    return closePromise;
   };
 
   registerClose(close);

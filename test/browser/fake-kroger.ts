@@ -1,6 +1,5 @@
-import { readContext } from "../../src/kroger.ts";
 import { at } from "../../src/shape.ts";
-import { clipReply, json, listBody, preferences } from "../replies.ts";
+import { clipReply, listBody, preferences } from "../replies.ts";
 
 export interface FakeCoupon {
   readonly id: string;
@@ -141,12 +140,13 @@ const headerValue = (
   return undefined;
 };
 
-const expectedStoreHeaders = (() => {
-  const ctx = readContext(json(200, preferences));
-  if (ctx.kind !== "context") {
-    throw new Error("Recorded preferences fixture did not yield valid store headers");
+const expectedLafObject = JSON.stringify(preferences.data.modalityPreferences.lafObject);
+const expectedFacilityId = (() => {
+  const first = preferences.data.modalityPreferences.lafObject[0];
+  if (first === undefined) {
+    throw new Error("Recorded preferences fixture missing lafObject[0]");
   }
-  return ctx.headers;
+  return first.modality.handoffLocation.storeId;
 })();
 
 const parseClipCouponId = (incoming: IncomingRequest): string | undefined => {
@@ -154,8 +154,8 @@ const parseClipCouponId = (incoming: IncomingRequest): string | undefined => {
     return undefined;
   }
   if (
-    headerValue(incoming.headers, "x-laf-object") !== expectedStoreHeaders["x-laf-object"] ||
-    headerValue(incoming.headers, "x-facility-id") !== expectedStoreHeaders["x-facility-id"]
+    headerValue(incoming.headers, "x-laf-object") !== expectedLafObject ||
+    headerValue(incoming.headers, "x-facility-id") !== expectedFacilityId
   ) {
     return undefined;
   }
