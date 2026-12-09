@@ -210,7 +210,7 @@ describe("summarizeBrowser and parseBrowserSummary", () => {
         suites: [
           {
             title: "group",
-            specs: Array.from({ length: 9 }, (_, i) => ({
+            specs: Array.from({ length: 11 }, (_, i) => ({
               title: `test-${String(i)}`,
               tests: [mkTest("passed", "expected")],
             })),
@@ -227,7 +227,7 @@ describe("summarizeBrowser and parseBrowserSummary", () => {
 
   it("summarizes valid Playwright suites and rejects test.fail(), flaky, skipped, and malformed structures", () => {
     expect(summarizeBrowser(validPw, validFp)).toEqual({
-      passed: 9,
+      passed: 11,
       failed: 0,
       skipped: 0,
       flaky: 0,
@@ -346,7 +346,7 @@ describe("formatScorecard", () => {
         "| Stryker mutation | 90.00% min (scripts/tlc-verdict.ts, 10 files) | >= 90% per file | pass |",
         "| Bundle & zip size | 29633 B zip (10 artifacts) | <= 35000 B zip, all <= budget | pass |",
         "| Stored state worst-case | 999 B | < 1000 B | pass |",
-        "| Browser E2E & a11y | 9/9 passed (0 flaky), 198 B storage, +129 KiB worker / -4 KiB popup heap | >= 9 passed, 0 fail/skip/flaky, < 1000 B storage, < 256 KiB heap delta | pass |",
+        "| Browser E2E & a11y | 11/11 passed (0 flaky), 198 B storage, +129 KiB worker / -4 KiB popup heap | >= 11 passed, 0 fail/skip/flaky, < 1000 B storage, < 256 KiB heap delta | pass |",
         "| TLA+ formal model | passed (all configs, properties, actions) | 100% pass, 0 unfired | pass |",
         "| Security | passed (0 findings) | 0 findings | pass |",
         "",
@@ -493,7 +493,7 @@ describe("scorecard CLI scripts", () => {
         }),
         MUTATION_JSON: JSON.stringify({ files: 10, lowestPct: 95, lowestFile: "src/a.ts" }),
         BROWSER_JSON: JSON.stringify({
-          passed: 9,
+          passed: 11,
           failed: 0,
           skipped: 0,
           flaky: 0,

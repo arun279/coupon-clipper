@@ -16,6 +16,8 @@ export const MUTATION_GROUPS = {
     "src/popup-render.ts",
     "src/background.ts",
     "src/popup-page.ts",
+    "site/version.ts",
+    "site/install.ts",
   ],
   scripts: [
     "scripts/mutation-score.ts",

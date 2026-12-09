@@ -10,10 +10,11 @@
     "deadcode": "knip --no-config-hints",
     "deadcode:prod": "knip --production --exclude exports,types --no-config-hints",
     "build": "node scripts/build.ts",
+    "build:site": "node scripts/build-site.ts",
     "package": "node scripts/package.ts",
     "size": "node scripts/check-size.ts",
     "duplication": "jscpd . --config .jscpd.json --exit-code 1",
-    "spelling": "cspell --no-progress --no-must-find-files \"src/**\" \"test/**\" \"model/**\"",
+    "spelling": "cspell --no-progress --no-must-find-files \"src/**\" \"site/**\" \"test/**\" \"model/**\"",
     "comments": "node scripts/check-no-comments.ts",
     "architecture": "node scripts/check-architecture.ts",
     "model": "node scripts/check-model.ts",
@@ -23,16 +24,17 @@
     "tools": "node scripts/check-tools.ts shfmt shellcheck actionlint zizmor",
     "shell": "git ls-files -z '*.sh' | xargs -0 shfmt -d -i 2 && git ls-files -z '*.sh' | xargs -0 shellcheck",
     "test": "vitest run --coverage",
-    "test:browser": "node scripts/check-browser.ts --clean && pnpm build && playwright test && node scripts/check-browser.ts",
+    "test:browser": "node scripts/check-browser.ts --clean && pnpm build:site && playwright test && node scripts/check-browser.ts",
     "fuzz": "FUZZ=release vitest run",
-    "check": "pnpm tools && pnpm lint && pnpm typecheck && pnpm deadcode && pnpm deadcode:prod && pnpm duplication && pnpm spelling && pnpm comments && pnpm architecture && pnpm shell && pnpm workflows && pnpm package && pnpm size && pnpm test",
+    "check": "pnpm tools && pnpm lint && pnpm typecheck && pnpm deadcode && pnpm deadcode:prod && pnpm duplication && pnpm spelling && pnpm comments && pnpm architecture && pnpm shell && pnpm workflows && pnpm build:site && pnpm size && pnpm test",
     "secrets": "betterleaks git --staged --redact --no-banner",
     "secrets-history": "betterleaks git --redact --no-banner",
     "mutation": "stryker run && node scripts/check-mutation.ts",
     "vulnerabilities": "osv-scanner scan source --lockfile pnpm-lock.yaml",
     "signatures": "pnpm audit signatures",
     "sast": "opengrep scan --config security-rules.yml --error .",
-    "release-check": "pnpm check && pnpm fuzz && pnpm test:browser && pnpm secrets-history && pnpm mutation && pnpm model && pnpm model:controls && pnpm vulnerabilities && pnpm signatures && pnpm sast"
+    "release-check": "pnpm check && pnpm fuzz && pnpm test:browser && pnpm secrets-history && pnpm mutation && pnpm model && pnpm model:controls && pnpm vulnerabilities && pnpm signatures && pnpm sast",
+    "deploy:site": "pnpm release-check && wrangler deploy"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
@@ -56,6 +58,7 @@
     "parse5": "8.1.1",
     "typescript": "7.0.2",
     "vitest": "5.1.1",
+    "wrangler": "4.169.0",
     "yaml": "2.9.1"
   },
   "devEngines": {
