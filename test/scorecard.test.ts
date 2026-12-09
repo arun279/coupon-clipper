@@ -8,14 +8,18 @@ import {
   formatScorecard,
   measureSerializedBytes,
   mergeMetricFloors,
+  parseBrowserSummary,
   parseBundleSummary,
   parseMetricFloor,
+  summarizeBrowser,
   summarizeBundle,
   summarizeCoverage,
   summarizeMutation,
 } from "../scripts/scorecard.ts";
 import { worstCaseState } from "../scripts/state-fixture.ts";
 import {
+  BROWSER_HEAP_GROWTH_LIMIT,
+  BROWSER_MIN_TESTS,
   COVERAGE_MINIMUM,
   MUTATION_MINIMUM,
   WORST_CASE_STATE_LIMIT,
@@ -188,6 +192,124 @@ describe("summarizeBundle and parseBundleSummary", () => {
   });
 });
 
+describe("summarizeBrowser and parseBrowserSummary", () => {
+  const mkTest = (
+    expectedStatus: string,
+    status: string,
+    resultStatuses: readonly string[] = ["passed"],
+  ) => ({
+    expectedStatus,
+    status,
+    results: resultStatuses.map((s) => ({ status: s })),
+  });
+  const validPw = {
+    errors: [],
+    suites: [
+      {
+        title: "file.spec.ts",
+        suites: [
+          {
+            title: "group",
+            specs: Array.from({ length: 9 }, (_, i) => ({
+              title: `test-${String(i)}`,
+              tests: [mkTest("passed", "expected")],
+            })),
+          },
+        ],
+      },
+    ],
+  };
+  const validFp = {
+    maxStorageBytes: 198,
+    workerGrowth: 132_096,
+    popupGrowth: -4096,
+  };
+
+  it("summarizes valid Playwright suites and rejects test.fail(), flaky, skipped, and malformed structures", () => {
+    expect(summarizeBrowser(validPw, validFp)).toEqual({
+      passed: 9,
+      failed: 0,
+      skipped: 0,
+      flaky: 0,
+      maxStorageBytes: 198,
+      workerGrowthBytes: 132_096,
+      popupGrowthBytes: -4096,
+    });
+    expect(summarizeBrowser({ ...validPw, errors: [{ message: "boom" }] }, validFp)?.failed).toBe(
+      1,
+    );
+    expect(
+      summarizeBrowser(
+        {
+          errors: [],
+          suites: [
+            {
+              specs: [
+                { tests: [mkTest("failed", "expected", ["failed"])] },
+                { tests: [mkTest("passed", "flaky", ["failed", "passed"])] },
+                { tests: [mkTest("skipped", "skipped", ["skipped"])] },
+                { tests: [mkTest("passed", "expected", [])] },
+              ],
+            },
+          ],
+        },
+        validFp,
+      ),
+    ).toEqual({
+      passed: 0,
+      failed: 2,
+      skipped: 1,
+      flaky: 1,
+      maxStorageBytes: 198,
+      workerGrowthBytes: 132_096,
+      popupGrowthBytes: -4096,
+    });
+    expect(summarizeBrowser({ ...validPw, errors: "bad" }, validFp)).toBeUndefined();
+    expect(summarizeBrowser({ errors: [], suites: "bad" }, validFp)).toBeUndefined();
+    expect(summarizeBrowser({ errors: [], suites: [null] }, validFp)).toBeUndefined();
+    expect(summarizeBrowser({ errors: [], suites: [{ specs: "bad" }] }, validFp)).toBeUndefined();
+    expect(
+      summarizeBrowser({ errors: [], suites: [{ specs: [{ tests: "bad" }] }] }, validFp),
+    ).toBeUndefined();
+    expect(
+      summarizeBrowser(
+        { errors: [], suites: [{ specs: [{ tests: [{ expectedStatus: 1 }] }] }] },
+        validFp,
+      ),
+    ).toBeUndefined();
+    expect(summarizeBrowser({ errors: [], suites: [{ suites: "bad" }] }, validFp)).toBeUndefined();
+    expect(summarizeBrowser(validPw, { ...validFp, maxStorageBytes: -1 })).toBeUndefined();
+    expect(summarizeBrowser(validPw, { ...validFp, workerGrowth: 1.5 })).toBeUndefined();
+    expect(summarizeBrowser(validPw, { ...validFp, popupGrowth: "0" })).toBeUndefined();
+  });
+
+  it("parses valid browser summary JSON and rejects malformed or invalid fields", () => {
+    const valid = {
+      passed: 9,
+      failed: 0,
+      skipped: 0,
+      flaky: 0,
+      maxStorageBytes: 198,
+      workerGrowthBytes: 132_096,
+      popupGrowthBytes: -2048,
+    };
+    expect(parseBrowserSummary(JSON.stringify(valid))).toEqual(valid);
+    expect(parseBrowserSummary("")).toBeUndefined();
+    expect(parseBrowserSummary("{bad")).toBeUndefined();
+    expect(parseBrowserSummary(JSON.stringify({ ...valid, passed: -1 }))).toBeUndefined();
+    expect(parseBrowserSummary(JSON.stringify({ ...valid, failed: -1 }))).toBeUndefined();
+    expect(parseBrowserSummary(JSON.stringify({ ...valid, skipped: -1 }))).toBeUndefined();
+    expect(parseBrowserSummary(JSON.stringify({ ...valid, flaky: -1 }))).toBeUndefined();
+    expect(parseBrowserSummary(JSON.stringify({ ...valid, maxStorageBytes: -1 }))).toBeUndefined();
+    expect(
+      parseBrowserSummary(JSON.stringify({ ...valid, workerGrowthBytes: 1.5 })),
+    ).toBeUndefined();
+    expect(
+      parseBrowserSummary(JSON.stringify({ ...valid, popupGrowthBytes: Number.NaN })),
+    ).toBeUndefined();
+  });
+});
+
 describe("formatScorecard", () => {
   const passing = {
     sha: "89ae88b1234567890",
@@ -195,9 +317,19 @@ describe("formatScorecard", () => {
     mutationResult: "success",
     securityResult: "success",
     modelResult: "success",
+    browserResult: "success",
     coverage: { files: 10, lowestPct: COVERAGE_MINIMUM, lowestFile: "src/state.ts" },
     mutation: { files: 10, lowestPct: MUTATION_MINIMUM, lowestFile: "scripts/tlc-verdict.ts" },
     bundle: { files: 10, zipBytes: 29_633, zipLimitBytes: 35_000, ok: true },
+    browser: {
+      passed: BROWSER_MIN_TESTS,
+      failed: 0,
+      skipped: 0,
+      flaky: 0,
+      maxStorageBytes: 198,
+      workerGrowthBytes: 132_096,
+      popupGrowthBytes: -4096,
+    },
     worstCaseStateBytes: WORST_CASE_STATE_LIMIT - 1,
   };
 
@@ -214,11 +346,52 @@ describe("formatScorecard", () => {
         "| Stryker mutation | 90.00% min (scripts/tlc-verdict.ts, 10 files) | >= 90% per file | pass |",
         "| Bundle & zip size | 29633 B zip (10 artifacts) | <= 35000 B zip, all <= budget | pass |",
         "| Stored state worst-case | 999 B | < 1000 B | pass |",
+        "| Browser E2E & a11y | 9/9 passed (0 flaky), 198 B storage, +129 KiB worker / -4 KiB popup heap | >= 9 passed, 0 fail/skip/flaky, < 1000 B storage, < 256 KiB heap delta | pass |",
         "| TLA+ formal model | passed (all configs, properties, actions) | 100% pass, 0 unfired | pass |",
         "| Security | passed (0 findings) | 0 findings | pass |",
         "",
       ].join("\n"),
     );
+  });
+
+  it("fails the browser row on any job, test count, storage, or heap growth violation", () => {
+    expect(formatScorecard({ ...passing, browserResult: "failure" }).ok).toBe(false);
+    expect(formatScorecard({ ...passing, browser: undefined }).body).toContain(
+      "| Browser E2E & a11y | n/a |",
+    );
+    expect(
+      formatScorecard({
+        ...passing,
+        browser: { ...passing.browser, passed: BROWSER_MIN_TESTS - 1 },
+      }).ok,
+    ).toBe(false);
+    expect(formatScorecard({ ...passing, browser: { ...passing.browser, failed: 1 } }).ok).toBe(
+      false,
+    );
+    expect(formatScorecard({ ...passing, browser: { ...passing.browser, skipped: 1 } }).ok).toBe(
+      false,
+    );
+    expect(formatScorecard({ ...passing, browser: { ...passing.browser, flaky: 1 } }).ok).toBe(
+      false,
+    );
+    expect(
+      formatScorecard({
+        ...passing,
+        browser: { ...passing.browser, maxStorageBytes: WORST_CASE_STATE_LIMIT },
+      }).ok,
+    ).toBe(false);
+    expect(
+      formatScorecard({
+        ...passing,
+        browser: { ...passing.browser, workerGrowthBytes: BROWSER_HEAP_GROWTH_LIMIT },
+      }).ok,
+    ).toBe(false);
+    expect(
+      formatScorecard({
+        ...passing,
+        browser: { ...passing.browser, popupGrowthBytes: BROWSER_HEAP_GROWTH_LIMIT },
+      }).ok,
+    ).toBe(false);
   });
 
   it("returns ok=false and FAIL when a job fails even if its metric meets the limit", () => {
@@ -310,6 +483,7 @@ describe("scorecard CLI scripts", () => {
         MUTATION_RESULT: "success",
         SECURITY_RESULT: "success",
         MODEL_RESULT: "success",
+        BROWSER_RESULT: "success",
         COVERAGE_JSON: JSON.stringify({ files: 10, lowestPct: 100, lowestFile: "src/a.ts" }),
         BUNDLE_JSON: JSON.stringify({
           files: 10,
@@ -318,6 +492,15 @@ describe("scorecard CLI scripts", () => {
           ok: true,
         }),
         MUTATION_JSON: JSON.stringify({ files: 10, lowestPct: 95, lowestFile: "src/a.ts" }),
+        BROWSER_JSON: JSON.stringify({
+          passed: 9,
+          failed: 0,
+          skipped: 0,
+          flaky: 0,
+          maxStorageBytes: 198,
+          workerGrowthBytes: 33_792,
+          popupGrowthBytes: 47_104,
+        }),
         OUTPUT_FILE: outFile,
         GITHUB_OUTPUT: ghOut,
       };
