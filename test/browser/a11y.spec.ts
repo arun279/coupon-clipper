@@ -3,7 +3,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { parse } from "parse5";
 import { at } from "../../src/shape.ts";
-import { expect, test } from "./harness.ts";
+import { type ActionPopupMetrics, expect, test } from "./harness.ts";
 
 const MARK = "cc-11111111-1111-4111-8111-111111111111";
 
@@ -236,6 +236,19 @@ const scanView = async (page: Page, scheme: "light" | "dark", fixture: ViewFixtu
   ).toEqual([]);
 };
 
+const assertActionPopupGeometry = (metrics: ActionPopupMetrics, name: string) => {
+  expect(metrics.innerWidth, `toolbar popup width in ${name}`).toBe(360);
+  expect(metrics.clientWidth, `toolbar popup scrollbar width in ${name}`).toBe(360);
+  expect(metrics.scrollWidth, `toolbar popup horizontal overflow in ${name}`).toBeLessThanOrEqual(
+    metrics.clientWidth,
+  );
+  expect(metrics.innerHeight, `toolbar popup height floor in ${name}`).toBeGreaterThan(150);
+  expect(metrics.innerHeight, `toolbar popup height cap in ${name}`).toBeLessThan(600);
+  expect(metrics.scrollHeight, `toolbar popup vertical overflow in ${name}`).toBeLessThanOrEqual(
+    metrics.clientHeight,
+  );
+};
+
 test.describe("axe accessibility across every popup template view in light and dark schemes", () => {
   test("passes axe-core scans for all discovered template views in both schemes with zero overflow", async ({
     ext,
@@ -269,7 +282,7 @@ test.describe("axe accessibility across every popup template view in light and d
 
     const accessFixture = requireFixture(fixtures, "needs-access");
     const accessPage = await session.context.newPage();
-    await accessPage.setViewportSize({ width: 340, height: 600 });
+    await accessPage.setViewportSize({ width: 360, height: 600 });
     await accessPage.addInitScript(() => {
       chrome.permissions.contains = async () => false;
     });
@@ -285,7 +298,7 @@ test.describe("axe accessibility across every popup template view in light and d
       { schema: 1, run: null, last: null, sweep: [], resweep: [] },
     );
     const alreadyPage = await session.context.newPage();
-    await alreadyPage.setViewportSize({ width: 340, height: 600 });
+    await alreadyPage.setViewportSize({ width: 360, height: 600 });
     await alreadyPage.addInitScript((activeState) => {
       chrome.runtime.sendMessage = async (msg: unknown) => {
         if (typeof msg === "object" && msg !== null && "type" in msg && msg.type === "clip") {
@@ -301,6 +314,37 @@ test.describe("axe accessibility across every popup template view in light and d
     await alreadyPage.close();
 
     expect(scans).toBe(templateViews.length * 2);
+    expect(session.errors).toEqual([]);
+  });
+
+  test("auto-sizes the real toolbar action popup to 360px with zero overflow across storage and offline views", async ({
+    ext,
+  }) => {
+    const session = await ext.launch();
+    const fixtures = makeFixtures(Date.now());
+    const storageFixtures = fixtures.filter((f) => f.mode === undefined);
+
+    const bubble = await session.openActionPopup();
+    try {
+      for (const fixture of storageFixtures) {
+        await bubble.setState(fixture.stored);
+        const metrics = await bubble.waitForHeading(fixture.expectedHeading);
+        assertActionPopupGeometry(metrics, fixture.name);
+      }
+
+      const offlineFixture = requireFixture(fixtures, "offline");
+      await bubble.setOffline(true);
+      try {
+        await bubble.setState(offlineFixture.stored);
+        const metrics = await bubble.waitForHeading(offlineFixture.expectedHeading);
+        assertActionPopupGeometry(metrics, offlineFixture.name);
+      } finally {
+        await bubble.setOffline(false);
+      }
+    } finally {
+      await bubble.close();
+    }
+
     expect(session.errors).toEqual([]);
   });
 });

@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { TokenType, tokenize } from "@csstools/css-tokenizer";
 import { describe, expect, it } from "vitest";
 import { pngComments } from "../scripts/comment-counters.ts";
 import { at, isObject } from "../src/shape.ts";
@@ -75,5 +76,23 @@ describe("MV3 manifest policy and icon assets", () => {
       expect(pngDimensions(bytes)).toEqual({ width: expected, height: expected });
       expect(pngComments(bytes)).toBe(0);
     }
+  });
+
+  it("forbids viewport-relative CSS units in static/popup.css", () => {
+    const viewportUnit = /^[sld]?v(?:w|h|i|b|min|max)$/;
+    const collectDimensions = (css: string) =>
+      tokenize({ css }).flatMap((token) =>
+        token[0] === TokenType.Dimension ? [token[4].unit.toLowerCase()] : [],
+      );
+
+    expect(
+      collectDimensions(
+        "body { width: 22.5rem; max-width: 100vw; height: 50dvh; min-width: 10vmin; }",
+      ).filter((unit) => viewportUnit.test(unit)),
+    ).toEqual(["vw", "dvh", "vmin"]);
+
+    const units = collectDimensions(readFileSync("static/popup.css", "utf8"));
+    expect(units.length).toBeGreaterThan(0);
+    expect(units.filter((unit) => viewportUnit.test(unit))).toEqual([]);
   });
 });

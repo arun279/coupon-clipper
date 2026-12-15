@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Coupon Clipper for Kroger",
   "short_name": "Coupon Clipper",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Clips all eligible Kroger digital coupons to your card on demand.",
   "minimum_chrome_version": "150",
   "incognito": "not_allowed",
