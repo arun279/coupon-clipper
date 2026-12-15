@@ -11,7 +11,19 @@ import {
   type Response,
 } from "@playwright/test";
 
+import { at } from "../../src/shape.ts";
+
 const SITE_DIST = resolve("dist-site");
+
+const readManifestVersion = (): string => {
+  const version = at(JSON.parse(readFileSync("static/manifest.json", "utf8")), "version");
+  if (typeof version !== "string") {
+    throw new Error("Missing string version in static/manifest.json");
+  }
+  return version;
+};
+
+const MANIFEST_VERSION = readManifestVersion();
 
 const EXPECTED_CSP =
   "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
@@ -241,7 +253,7 @@ test.describe("install page accessibility, CSP, interactive flows, and zip downl
       await scanPage(phonePage, "light", "mobile-phone");
       await scanPage(phonePage, "dark", "mobile-phone");
 
-      await phonePage.goto(`${site.baseUrl}/?have=1.0.0#update`);
+      await phonePage.goto(`${site.baseUrl}/?have=${MANIFEST_VERSION}#update`);
       await expect(phonePage.locator("#update-none")).toBeInViewport({ ratio: 1 });
       await expect(phonePage.locator("#update-ready")).toBeHidden();
 
@@ -287,7 +299,7 @@ test.describe("install page accessibility, CSP, interactive flows, and zip downl
       await scanPage(page, "light", "desktop-update-ready");
       await scanPage(page, "dark", "desktop-update-ready");
 
-      await page.goto(`${site.baseUrl}/?have=1.0.0#update`);
+      await page.goto(`${site.baseUrl}/?have=${MANIFEST_VERSION}#update`);
       await expect(page.locator("#update-none")).toBeInViewport({ ratio: 1 });
       await expect(page.locator("#update-ready")).toBeHidden();
 

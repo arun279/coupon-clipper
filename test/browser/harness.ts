@@ -27,12 +27,30 @@ interface ExtensionSnapshot {
   readonly rawState: unknown;
 }
 
+export interface ActionPopupMetrics {
+  readonly innerWidth: number;
+  readonly innerHeight: number;
+  readonly clientWidth: number;
+  readonly clientHeight: number;
+  readonly scrollWidth: number;
+  readonly scrollHeight: number;
+  readonly heading: string;
+}
+
+interface ActionPopupSession {
+  readonly setState: (state: unknown) => Promise<void>;
+  readonly setOffline: (offline: boolean) => Promise<void>;
+  readonly waitForHeading: (expected: string | RegExp) => Promise<ActionPopupMetrics>;
+  readonly close: () => Promise<void>;
+}
+
 export interface ExtensionSession {
   readonly context: BrowserContext;
   readonly extensionId: string;
   readonly kroger: FakeKrogerController;
   readonly errors: string[];
   readonly openPopup: () => Promise<Page>;
+  readonly openActionPopup: () => Promise<ActionPopupSession>;
   readonly readSnapshot: (popup: Page) => Promise<ExtensionSnapshot>;
   readonly webTabUrls: () => Promise<string[]>;
   readonly workerOrigin: () => Promise<number>;
@@ -298,13 +316,27 @@ const findExtensionTargetId = async (cdp: CDPSession, extensionId: string): Prom
 const isWebUrl = (url: string): boolean =>
   !url.startsWith("chrome-extension://") && !url.startsWith("chrome://");
 
-const watchWorkerErrors = async (
+interface ErrorWatcher {
+  readonly watchSession: (sessionId: string) => Promise<void>;
+  readonly unwatchSession: (sessionId: string) => void;
+}
+
+const watchExtensionErrors = async (
   rawCdp: RawCdpClient,
   extensionId: string,
   errors: string[],
-): Promise<void> => {
+): Promise<ErrorWatcher> => {
   const expectedUrl = `chrome-extension://${extensionId}/background.js`;
   const watchedSessions = new Set<string>();
+
+  const watchSession = async (sessionId: string): Promise<void> => {
+    watchedSessions.add(sessionId);
+    await rawCdp.send("Runtime.enable", {}, sessionId);
+  };
+
+  const unwatchSession = (sessionId: string) => {
+    watchedSessions.delete(sessionId);
+  };
 
   const attachTarget = (targetId: string) => {
     void rawCdp
@@ -314,8 +346,7 @@ const watchWorkerErrors = async (
         if (typeof sessionId !== "string") {
           return;
         }
-        watchedSessions.add(sessionId);
-        return rawCdp.send("Runtime.enable", {}, sessionId);
+        return watchSession(sessionId);
       })
       .catch(() => undefined);
   };
@@ -329,7 +360,7 @@ const watchWorkerErrors = async (
     const text = at(details, "text");
     const message =
       typeof description === "string" ? description : typeof text === "string" ? text : "unknown";
-    errors.push(`worker exception: ${message}`);
+    errors.push(`extension exception: ${message}`);
   });
 
   rawCdp.onEvent("Runtime.consoleAPICalled", (params, sessionId) => {
@@ -343,7 +374,7 @@ const watchWorkerErrors = async (
     const parts = Array.isArray(args)
       ? args.map((item) => String(at(item, "value") ?? at(item, "description") ?? "error"))
       : ["error"];
-    errors.push(`worker console.error: ${parts.join(" ")}`);
+    errors.push(`extension console.error: ${parts.join(" ")}`);
   });
 
   rawCdp.onEvent("Target.targetCreated", (params) => {
@@ -357,6 +388,7 @@ const watchWorkerErrors = async (
   });
 
   await rawCdp.send("Target.setDiscoverTargets", { discover: true });
+  return { watchSession, unwatchSession };
 };
 
 const runWorkerCommands = async (
@@ -378,6 +410,220 @@ const runWorkerCommands = async (
   } finally {
     await rawCdp.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
   }
+};
+
+const evalCdpValue = async (
+  rawCdp: RawCdpClient,
+  sessionId: string,
+  expression: string,
+  options: { readonly awaitPromise?: boolean; readonly userGesture?: boolean } = {},
+): Promise<unknown> => {
+  const response = await rawCdp.send(
+    "Runtime.evaluate",
+    {
+      expression,
+      returnByValue: true,
+      awaitPromise: options.awaitPromise ?? false,
+      userGesture: options.userGesture ?? false,
+    },
+    sessionId,
+  );
+  const exception = at(response, "exceptionDetails");
+  if (exception !== undefined) {
+    const desc = at(exception, "exception", "description") ?? at(exception, "text") ?? "CDP error";
+    throw new Error(String(desc));
+  }
+  return at(response, "result", "value");
+};
+
+const findNormalWindowId = async (rawCdp: RawCdpClient, swSessionId: string): Promise<number> => {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const id = await evalCdpValue(
+      rawCdp,
+      swSessionId,
+      'chrome.windows.getAll({ populate: true }).then((ws) => ws.find((w) => w.type === "normal")?.id ?? null)',
+      { awaitPromise: true },
+    );
+    if (typeof id === "number") {
+      return id;
+    }
+    await new Promise((r) => {
+      setTimeout(r, 100);
+    });
+  }
+  throw new Error("No normal browser window found for chrome.action.openPopup");
+};
+
+const waitForNewPopupTarget = async (
+  cdp: CDPSession,
+  popupUrl: string,
+  existingIds: ReadonlySet<string>,
+): Promise<string> => {
+  const deadline = Date.now() + 5_000;
+  while (Date.now() < deadline) {
+    const response = await cdp.send("Target.getTargets");
+    for (const info of response.targetInfos) {
+      if (info.url === popupUrl && !existingIds.has(info.targetId)) {
+        return info.targetId;
+      }
+    }
+    await new Promise((r) => {
+      setTimeout(r, 50);
+    });
+  }
+  throw new Error(`Toolbar action popup ${popupUrl} did not open within 5s`);
+};
+
+const readNumberField = (obj: unknown, key: string): number | undefined => {
+  const value = at(obj, key);
+  return typeof value === "number" ? value : undefined;
+};
+
+const parseActionPopupMetrics = (raw: unknown): ActionPopupMetrics | undefined => {
+  const innerWidth = readNumberField(raw, "innerWidth");
+  const innerHeight = readNumberField(raw, "innerHeight");
+  const clientWidth = readNumberField(raw, "clientWidth");
+  const clientHeight = readNumberField(raw, "clientHeight");
+  const scrollWidth = readNumberField(raw, "scrollWidth");
+  const scrollHeight = readNumberField(raw, "scrollHeight");
+  const heading = at(raw, "heading");
+  if (
+    innerWidth === undefined ||
+    innerHeight === undefined ||
+    clientWidth === undefined ||
+    clientHeight === undefined ||
+    scrollWidth === undefined ||
+    scrollHeight === undefined ||
+    typeof heading !== "string"
+  ) {
+    return undefined;
+  }
+  return {
+    innerWidth,
+    innerHeight,
+    clientWidth,
+    clientHeight,
+    scrollWidth,
+    scrollHeight,
+    heading,
+  };
+};
+
+const sameActionPopupMetrics = (a: ActionPopupMetrics, b: ActionPopupMetrics): boolean =>
+  a.innerWidth === b.innerWidth &&
+  a.innerHeight === b.innerHeight &&
+  a.clientWidth === b.clientWidth &&
+  a.clientHeight === b.clientHeight &&
+  a.scrollWidth === b.scrollWidth &&
+  a.scrollHeight === b.scrollHeight &&
+  a.heading === b.heading;
+
+const headingMatches = (heading: string, expected: string | RegExp): boolean =>
+  typeof expected === "string" ? heading === expected : expected.test(heading);
+
+const POPUP_METRICS_EXPR = `(() => {
+  const de = document.documentElement;
+  const h1 = document.querySelector("h1");
+  return {
+    innerWidth: window.innerWidth,
+    innerHeight: window.innerHeight,
+    clientWidth: de.clientWidth,
+    clientHeight: de.clientHeight,
+    scrollWidth: de.scrollWidth,
+    scrollHeight: de.scrollHeight,
+    heading: h1 ? (h1.textContent ?? "").trim() : "",
+  };
+})()`;
+
+const createActionPopupSession = async (
+  cdp: CDPSession,
+  rawCdp: RawCdpClient,
+  extensionId: string,
+  errorWatcher: ErrorWatcher,
+): Promise<ActionPopupSession> => {
+  const popupUrl = `chrome-extension://${extensionId}/popup.html`;
+  const before = await cdp.send("Target.getTargets");
+  const existingIds = new Set(
+    before.targetInfos.filter((info) => info.url === popupUrl).map((info) => info.targetId),
+  );
+  const swTargetId = await findExtensionTargetId(cdp, extensionId);
+  const swAttached = await rawCdp.send("Target.attachToTarget", {
+    targetId: swTargetId,
+    flatten: true,
+  });
+  const swSessionId = at(swAttached, "sessionId");
+  if (typeof swSessionId !== "string") {
+    throw new Error("Failed to attach flattened CDP session to worker");
+  }
+  try {
+    const windowId = await findNormalWindowId(rawCdp, swSessionId);
+    await evalCdpValue(
+      rawCdp,
+      swSessionId,
+      `chrome.action.openPopup({ windowId: ${String(windowId)} })`,
+      { awaitPromise: true, userGesture: true },
+    );
+  } finally {
+    await rawCdp.send("Target.detachFromTarget", { sessionId: swSessionId }).catch(() => undefined);
+  }
+  const targetId = await waitForNewPopupTarget(cdp, popupUrl, existingIds);
+  const attached = await rawCdp.send("Target.attachToTarget", { targetId, flatten: true });
+  const sessionId = at(attached, "sessionId");
+  if (typeof sessionId !== "string") {
+    throw new Error("Failed to attach flattened CDP session to toolbar action popup");
+  }
+  await errorWatcher.watchSession(sessionId);
+  const readMetrics = async (): Promise<ActionPopupMetrics> => {
+    const raw = await evalCdpValue(rawCdp, sessionId, POPUP_METRICS_EXPR);
+    const parsed = parseActionPopupMetrics(raw);
+    if (parsed === undefined) {
+      throw new Error("Malformed metrics from toolbar action popup");
+    }
+    return parsed;
+  };
+  return {
+    setState: async (state: unknown) => {
+      await evalCdpValue(
+        rawCdp,
+        sessionId,
+        `chrome.storage.local.set({ state: ${JSON.stringify(state)} })`,
+        { awaitPromise: true },
+      );
+    },
+    setOffline: async (offline: boolean) => {
+      await rawCdp.send("Network.enable", {}, sessionId);
+      await rawCdp.send(
+        "Network.emulateNetworkConditions",
+        { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 },
+        sessionId,
+      );
+    },
+    waitForHeading: async (expected: string | RegExp) => {
+      const deadline = Date.now() + 5_000;
+      let previous: ActionPopupMetrics | null = null;
+      while (Date.now() < deadline) {
+        const current = await readMetrics();
+        if (headingMatches(current.heading, expected)) {
+          if (previous !== null && sameActionPopupMetrics(previous, current)) {
+            return current;
+          }
+          previous = current;
+        } else {
+          previous = null;
+        }
+        await new Promise((r) => {
+          setTimeout(r, 60);
+        });
+      }
+      throw new Error(`Toolbar action popup did not settle on heading ${String(expected)}`);
+    },
+    close: async () => {
+      errorWatcher.unwatchSession(sessionId);
+      await rawCdp.send("Target.detachFromTarget", { sessionId }).catch(() => undefined);
+      await cdp.send("Target.closeTarget", { targetId }).catch(() => undefined);
+    },
+  };
 };
 
 const buildLaunchArgs = (userDataDir: string): string[] => {
@@ -449,7 +695,7 @@ const launchExtension = async (
     const extensionId = unpackedExtensionId(DIST_DIR);
 
     await attachFakeKroger(rawCdp, kroger);
-    await watchWorkerErrors(rawCdp, extensionId, errors);
+    const errorWatcher = await watchExtensionErrors(rawCdp, extensionId, errors);
 
     browser = await chromium.connectOverCDP(wsUrl);
     const context = browser.contexts()[0];
@@ -476,10 +722,13 @@ const launchExtension = async (
 
     const openPopup = async (): Promise<Page> => {
       const page = await context.newPage();
-      await page.setViewportSize({ width: 340, height: 600 });
+      await page.setViewportSize({ width: 360, height: 600 });
       await page.goto(`chrome-extension://${extensionId}/popup.html`);
       return page;
     };
+
+    const openActionPopup = (): Promise<ActionPopupSession> =>
+      createActionPopupSession(activeCdp, activeRawCdp, extensionId, errorWatcher);
 
     const readSnapshot = async (popup: Page): Promise<ExtensionSnapshot> =>
       await popup.evaluate(async () => {
@@ -564,6 +813,7 @@ const launchExtension = async (
       kroger,
       errors,
       openPopup,
+      openActionPopup,
       readSnapshot,
       webTabUrls,
       workerOrigin,
